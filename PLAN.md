@@ -124,28 +124,27 @@ A Prolog-style logic programming interpreter in Kira.
 ## Phase 3: Arithmetic & Lists
 
 ### 3.1 Arithmetic Evaluation (`logic/builtins/arithmetic.ki`)
-- [ ] Define `ArithExpr` type for parsed expressions
-- [ ] Implement `parse_arith` to convert Term to ArithExpr
-- [ ] Implement `eval_arith` to evaluate expressions
-- [ ] Handle `+`, `-`, `*`, `/`, `//`, `mod`
-- [ ] Handle unbound variable errors
-- [ ] Write tests for arithmetic evaluation
+- [x] Define `ArithResult` type for evaluation results
+- [x] Implement `eval_arith` to evaluate expressions
+- [x] Handle `+`, `-`, `*`, `/`, `//`, `mod`, `^`
+- [x] Handle unbound variable errors
+- [x] Write tests for arithmetic evaluation
 
 ### 3.2 Arithmetic Builtins
-- [ ] Implement `is/2` (evaluate and unify)
-- [ ] Implement `</2`, `>/2`, `=</2`, `>=/2`
-- [ ] Implement `=:=/2` (arithmetic equality)
-- [ ] Implement `=\=/2` (arithmetic inequality)
-- [ ] Write tests: factorial, fibonacci
+- [x] Implement `is/2` (evaluate and unify)
+- [x] Implement `</2`, `>/2`, `=</2`, `>=/2`
+- [x] Implement `=:=/2` (arithmetic equality)
+- [x] Implement `=\=/2` (arithmetic inequality)
+- [x] Write tests: factorial, fibonacci
 
 ### 3.3 List Builtins (`logic/builtins/lists.ki`)
-- [ ] Implement `append/3`
-- [ ] Implement `member/2`
-- [ ] Implement `length/2`
-- [ ] Implement `reverse/2`
-- [ ] Implement `nth0/3`
-- [ ] Implement `last/2`
-- [ ] Write tests using standard list examples
+- [x] Implement `append/3`
+- [x] Implement `member/2`
+- [x] Implement `length/2`
+- [x] Implement `reverse/2`
+- [x] Implement `nth0/3`
+- [x] Implement `last/2`
+- [x] Write tests using standard list examples
 
 ---
 

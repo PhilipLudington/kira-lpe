@@ -1,0 +1,534 @@
+// logic/builtins/arithmetic.ki - Arithmetic Builtins
+//
+// This module implements arithmetic evaluation and comparison predicates:
+// - is/2: Evaluate arithmetic expression and unify result
+// - </2, >/2, =</2, >=/2: Arithmetic comparisons
+// - =:=/2, =\=/2: Arithmetic equality and inequality
+
+module logic.builtins.arithmetic
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.builtins.control
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// Result of evaluating an arithmetic expression.
+pub type ArithResult =
+    | ArithOk(i64)
+    | ArithError(string)
+
+// Goals type alias (same as in resolve.ki)
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// Arithmetic Expression Evaluation
+// -----------------------------------------------------------------------------
+
+/// Evaluate an arithmetic expression term to an integer.
+/// The term must be fully ground (no unbound variables).
+///
+/// Supported operations:
+///   +, -, *, /, //, mod, rem, ^ (power)
+///   Unary minus: -X
+///
+/// Examples:
+///   eval_arith(Num(42)) = ArithOk(42)
+///   eval_arith(Compound("+", [Num(2), Num(3)])) = ArithOk(5)
+///   eval_arith(Var("X")) = ArithError("Unbound variable: X")
+pub let eval_arith: fn(Term) -> ArithResult = fn(term: Term) -> ArithResult {
+    match term {
+        Num(n) => {
+            return ArithOk(n)
+        }
+        Var(name) => {
+            return ArithError("Unbound variable in arithmetic expression: " + name)
+        }
+        Atom(name) => {
+            return ArithError("Atom in arithmetic expression: " + name)
+        }
+        Compound(op, args) => {
+            return eval_compound(op, args)
+        }
+    }
+}
+
+/// Evaluate a compound arithmetic term.
+let eval_compound: fn(string, List[Term]) -> ArithResult =
+    fn(op: string, args: List[Term]) -> ArithResult {
+        match op {
+            // Binary operators
+            "+" => { return eval_binary_op(args, add_i64) }
+            "-" => { return eval_minus(args) }  // Handle both unary and binary
+            "*" => { return eval_binary_op(args, mul_i64) }
+            "/" => { return eval_div(args, "/")}
+            "//" => { return eval_div(args, "//") }
+            "mod" => { return eval_mod(args) }
+            "rem" => { return eval_mod(args) }  // rem and mod are the same for positive numbers
+            "^" => { return eval_power(args) }
+            "abs" => { return eval_abs(args) }
+            "sign" => { return eval_sign(args) }
+            "min" => { return eval_binary_op(args, min_i64) }
+            "max" => { return eval_binary_op(args, max_i64) }
+            _ => {
+                return ArithError("Unknown arithmetic operator: " + op)
+            }
+        }
+    }
+
+/// Evaluate a binary arithmetic operation.
+let eval_binary_op: fn(List[Term], fn(i64, i64) -> i64) -> ArithResult =
+    fn(args: List[Term], op: fn(i64, i64) -> i64) -> ArithResult {
+        match args {
+            Cons(arg1, Cons(arg2, Nil)) => {
+                match eval_arith(arg1) {
+                    ArithError(msg) => { return ArithError(msg) }
+                    ArithOk(v1) => {
+                        match eval_arith(arg2) {
+                            ArithError(msg) => { return ArithError(msg) }
+                            ArithOk(v2) => {
+                                return ArithOk(op(v1, v2))
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                return ArithError("Binary operator requires exactly 2 arguments")
+            }
+        }
+    }
+
+/// Evaluate minus - handles both unary (-X) and binary (X - Y).
+let eval_minus: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    match args {
+        // Unary minus: -X
+        Cons(arg, Nil) => {
+            match eval_arith(arg) {
+                ArithError(msg) => { return ArithError(msg) }
+                ArithOk(v) => { return ArithOk(-v) }
+            }
+        }
+        // Binary minus: X - Y
+        Cons(arg1, Cons(arg2, Nil)) => {
+            match eval_arith(arg1) {
+                ArithError(msg) => { return ArithError(msg) }
+                ArithOk(v1) => {
+                    match eval_arith(arg2) {
+                        ArithError(msg) => { return ArithError(msg) }
+                        ArithOk(v2) => { return ArithOk(v1 - v2) }
+                    }
+                }
+            }
+        }
+        _ => {
+            return ArithError("- operator requires 1 or 2 arguments")
+        }
+    }
+}
+
+/// Evaluate division with division-by-zero check.
+let eval_div: fn(List[Term], string) -> ArithResult =
+    fn(args: List[Term], op_name: string) -> ArithResult {
+        match args {
+            Cons(arg1, Cons(arg2, Nil)) => {
+                match eval_arith(arg1) {
+                    ArithError(msg) => { return ArithError(msg) }
+                    ArithOk(v1) => {
+                        match eval_arith(arg2) {
+                            ArithError(msg) => { return ArithError(msg) }
+                            ArithOk(v2) => {
+                                if v2 == 0 {
+                                    return ArithError("Division by zero")
+                                }
+                                return ArithOk(v1 / v2)
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                return ArithError(op_name + " operator requires exactly 2 arguments")
+            }
+        }
+    }
+
+/// Evaluate modulo with division-by-zero check.
+let eval_mod: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    match args {
+        Cons(arg1, Cons(arg2, Nil)) => {
+            match eval_arith(arg1) {
+                ArithError(msg) => { return ArithError(msg) }
+                ArithOk(v1) => {
+                    match eval_arith(arg2) {
+                        ArithError(msg) => { return ArithError(msg) }
+                        ArithOk(v2) => {
+                            if v2 == 0 {
+                                return ArithError("Modulo by zero")
+                            }
+                            return ArithOk(v1 mod v2)
+                        }
+                    }
+                }
+            }
+        }
+        _ => {
+            return ArithError("mod operator requires exactly 2 arguments")
+        }
+    }
+}
+
+/// Evaluate power (exponentiation).
+let eval_power: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    match args {
+        Cons(arg1, Cons(arg2, Nil)) => {
+            match eval_arith(arg1) {
+                ArithError(msg) => { return ArithError(msg) }
+                ArithOk(base) => {
+                    match eval_arith(arg2) {
+                        ArithError(msg) => { return ArithError(msg) }
+                        ArithOk(exp) => {
+                            if exp < 0 {
+                                return ArithError("Negative exponent not supported for integer power")
+                            }
+                            return ArithOk(int_power(base, exp))
+                        }
+                    }
+                }
+            }
+        }
+        _ => {
+            return ArithError("^ operator requires exactly 2 arguments")
+        }
+    }
+}
+
+/// Evaluate absolute value.
+let eval_abs: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    match args {
+        Cons(arg, Nil) => {
+            match eval_arith(arg) {
+                ArithError(msg) => { return ArithError(msg) }
+                ArithOk(v) => {
+                    if v < 0 {
+                        return ArithOk(-v)
+                    }
+                    return ArithOk(v)
+                }
+            }
+        }
+        _ => {
+            return ArithError("abs requires exactly 1 argument")
+        }
+    }
+}
+
+/// Evaluate sign (-1, 0, or 1).
+let eval_sign: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    match args {
+        Cons(arg, Nil) => {
+            match eval_arith(arg) {
+                ArithError(msg) => { return ArithError(msg) }
+                ArithOk(v) => {
+                    if v < 0 {
+                        return ArithOk(-1)
+                    } else if v > 0 {
+                        return ArithOk(1)
+                    } else {
+                        return ArithOk(0)
+                    }
+                }
+            }
+        }
+        _ => {
+            return ArithError("sign requires exactly 1 argument")
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Builtin Implementations
+// -----------------------------------------------------------------------------
+
+/// is/2 - Arithmetic evaluation and unification.
+/// Evaluates the right-hand side as an arithmetic expression
+/// and unifies the result with the left-hand side.
+///
+/// Examples:
+///   X is 2 + 3      succeeds with X = 5
+///   5 is 2 + 3      succeeds (5 unifies with 5)
+///   4 is 2 + 3      fails (4 doesn't unify with 5)
+///   X is Y + 1      fails if Y is unbound
+pub let builtin_is: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(result_term: Term, expr_term: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to expression to resolve any bound variables
+        let expr_resolved: Term = apply(subst, expr_term)
+
+        // Evaluate the arithmetic expression
+        match eval_arith(expr_resolved) {
+            ArithError(msg) => {
+                return BError(msg)
+            }
+            ArithOk(value) => {
+                // Unify result term with computed value
+                let value_term: Term = Num(value)
+                match unify(result_term, value_term, subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+        }
+    }
+
+/// </2 - Less than comparison.
+/// Both arguments must evaluate to numbers.
+pub let builtin_less: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return compare_arith(t1, t2, rest_goals, subst, fn(a: i64, b: i64) -> bool { return a < b })
+    }
+
+/// >/2 - Greater than comparison.
+pub let builtin_greater: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return compare_arith(t1, t2, rest_goals, subst, fn(a: i64, b: i64) -> bool { return a > b })
+    }
+
+/// =</2 - Less than or equal comparison.
+pub let builtin_less_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return compare_arith(t1, t2, rest_goals, subst, fn(a: i64, b: i64) -> bool { return a <= b })
+    }
+
+/// >=/2 - Greater than or equal comparison.
+pub let builtin_greater_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return compare_arith(t1, t2, rest_goals, subst, fn(a: i64, b: i64) -> bool { return a >= b })
+    }
+
+/// =:=/2 - Arithmetic equality.
+/// Both arguments must evaluate to the same number.
+pub let builtin_arith_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return compare_arith(t1, t2, rest_goals, subst, fn(a: i64, b: i64) -> bool { return a == b })
+    }
+
+/// =\=/2 - Arithmetic inequality.
+/// Both arguments must evaluate to different numbers.
+pub let builtin_arith_not_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return compare_arith(t1, t2, rest_goals, subst, fn(a: i64, b: i64) -> bool { return a != b })
+    }
+
+/// Generic arithmetic comparison helper.
+let compare_arith: fn(Term, Term, Goals, Substitution, fn(i64, i64) -> bool) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution,
+       cmp: fn(i64, i64) -> bool) -> BuiltinResult {
+        // Resolve variables in both terms
+        let t1_resolved: Term = apply(subst, t1)
+        let t2_resolved: Term = apply(subst, t2)
+
+        // Evaluate both as arithmetic expressions
+        match eval_arith(t1_resolved) {
+            ArithError(msg) => {
+                return BError(msg)
+            }
+            ArithOk(v1) => {
+                match eval_arith(t2_resolved) {
+                    ArithError(msg) => {
+                        return BError(msg)
+                    }
+                    ArithOk(v2) => {
+                        if cmp(v1, v2) {
+                            return BSuccess(rest_goals, subst)
+                        } else {
+                            return BFailure
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Arithmetic Dispatcher (for integration with main dispatcher)
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as an arithmetic builtin.
+/// Returns BNotBuiltin if the goal is not an arithmetic predicate.
+pub let try_arithmetic_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            Compound(functor, args) => {
+                match functor {
+                    "is" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_is)
+                    }
+                    "<" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_less)
+                    }
+                    ">" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_greater)
+                    }
+                    "=<" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_less_equal)
+                    }
+                    ">=" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_greater_equal)
+                    }
+                    "=:=" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_arith_equal)
+                    }
+                    "=\\=" => {
+                        return dispatch_binary_arith(args, rest_goals, subst, builtin_arith_not_equal)
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+/// Dispatch a binary arithmetic builtin.
+let dispatch_binary_arith: fn(List[Term], Goals, Substitution,
+    fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution,
+       handler: fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Cons(arg2, Nil)) => {
+                return handler(arg1, arg2, rest_goals, subst)
+            }
+            _ => {
+                return BError("Arithmetic predicate requires exactly 2 arguments")
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Inspection Functions
+// -----------------------------------------------------------------------------
+
+/// Check if an ArithResult is success.
+pub let is_arith_ok: fn(ArithResult) -> bool = fn(result: ArithResult) -> bool {
+    match result {
+        ArithOk(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if an ArithResult is error.
+pub let is_arith_error: fn(ArithResult) -> bool = fn(result: ArithResult) -> bool {
+    match result {
+        ArithError(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Convert ArithResult to string for debugging.
+pub let arith_result_to_string: fn(ArithResult) -> string =
+    fn(result: ArithResult) -> string {
+        match result {
+            ArithOk(n) => {
+                return "ArithOk(" + int_to_string(n) + ")"
+            }
+            ArithError(msg) => {
+                return "ArithError(" + msg + ")"
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Integer power (exponentiation).
+let int_power: fn(i64, i64) -> i64 = fn(base: i64, exp: i64) -> i64 {
+    if exp == 0 {
+        return 1
+    }
+    var result: i64 = 1
+    var b: i64 = base
+    var e: i64 = exp
+    loop {
+        if e == 0 {
+            break
+        }
+        if e mod 2 == 1 {
+            result = result * b
+        }
+        b = b * b
+        e = e / 2
+    }
+    return result
+}
+
+/// Basic arithmetic operations as functions.
+let add_i64: fn(i64, i64) -> i64 = fn(a: i64, b: i64) -> i64 { return a + b }
+let mul_i64: fn(i64, i64) -> i64 = fn(a: i64, b: i64) -> i64 { return a * b }
+let min_i64: fn(i64, i64) -> i64 = fn(a: i64, b: i64) -> i64 {
+    if a < b { return a } else { return b }
+}
+let max_i64: fn(i64, i64) -> i64 = fn(a: i64, b: i64) -> i64 {
+    if a > b { return a } else { return b }
+}
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}

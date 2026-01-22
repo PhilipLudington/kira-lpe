@@ -8,6 +8,8 @@ module logic.builtins.control
 import logic.term
 import logic.substitution
 import logic.unify
+import logic.builtins.arithmetic
+import logic.builtins.lists
 
 // -----------------------------------------------------------------------------
 // Types
@@ -45,6 +47,15 @@ type Goals = List[Term]
 /// - \=/2: Not unifiable
 /// - ==/2: Structural equality
 /// - \==/2: Structural inequality
+/// - is/2: Arithmetic evaluation
+/// - </2, >/2, =</2, >=/2: Arithmetic comparisons
+/// - =:=/2, =\=/2: Arithmetic equality/inequality
+/// - append/3: List concatenation
+/// - member/2: List membership
+/// - length/2: List length
+/// - reverse/2: List reversal
+/// - nth0/3: Zero-indexed element access
+/// - last/2: Last element
 pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
     fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         // First, walk the goal to resolve any bound variables at the top level
@@ -69,7 +80,7 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                 }
             }
 
-            // Compound terms: =/2, \=/2, ==/2, \==/2
+            // Compound terms: =/2, \=/2, ==/2, \==/2, arithmetic
             Compound(functor, args) => {
                 match functor {
                     "=" => {
@@ -85,7 +96,17 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                         return dispatch_binary(args, rest_goals, subst, builtin_struct_not_equal)
                     }
                     _ => {
-                        return BNotBuiltin
+                        // Try arithmetic builtins
+                        let arith_result: BuiltinResult = try_arithmetic_builtin(goal, rest_goals, subst)
+                        match arith_result {
+                            BNotBuiltin => {
+                                // Try list builtins
+                                return try_list_builtin(goal, rest_goals, subst)
+                            }
+                            _ => {
+                                return arith_result
+                            }
+                        }
                     }
                 }
             }

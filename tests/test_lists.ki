@@ -1,0 +1,824 @@
+// tests/test_lists.ki - Tests for List Builtins
+//
+// Tests cover: append/3, member/2, length/2, reverse/2, nth0/3, last/2
+
+module tests.test_lists
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+import logic.builtins.lists
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create an empty program for testing builtins only.
+let empty_prog: fn() -> Program = fn() -> Program {
+    return empty_program()
+}
+
+/// Create a list term from integers.
+let int_list: fn(List[i64]) -> Term = fn(nums: List[i64]) -> Term {
+    match nums {
+        Nil => {
+            return Atom(EMPTY_LIST)
+        }
+        Cons(n, rest) => {
+            let rest_term: Term = int_list(rest)
+            return Compound(LIST_CONS, Cons(Num(n), Cons(rest_term, Nil)))
+        }
+    }
+}
+
+/// Create a list term from atoms.
+let atom_list: fn(List[string]) -> Term = fn(names: List[string]) -> Term {
+    match names {
+        Nil => {
+            return Atom(EMPTY_LIST)
+        }
+        Cons(name, rest) => {
+            let rest_term: Term = atom_list(rest)
+            return Compound(LIST_CONS, Cons(Atom(name), Cons(rest_term, Nil)))
+        }
+    }
+}
+
+// =============================================================================
+// Tests for append/3
+// =============================================================================
+
+let test_append_two_lists: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([1, 2], [3, 4], X)
+    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list2: Term = int_list(Cons(3, Cons(4, Nil)))
+    let query: Goals = Cons(
+        Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Cons(4, Nil)))))
+            assert(term_equals(x_val, expected), "append([1,2], [3,4], X) should give X = [1,2,3,4]")
+        }
+        _ => { assert(false, "append([1,2], [3,4], X) should succeed") }
+    }
+    return
+}
+
+let test_append_empty_first: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([], [1, 2], X)
+    let list1: Term = Atom(EMPTY_LIST)
+    let list2: Term = int_list(Cons(1, Cons(2, Nil)))
+    let query: Goals = Cons(
+        Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, list2), "append([], [1,2], X) should give X = [1,2]")
+        }
+        _ => { assert(false, "append([], [1,2], X) should succeed") }
+    }
+    return
+}
+
+let test_append_empty_second: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([1, 2], [], X)
+    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list2: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, list1), "append([1,2], [], X) should give X = [1,2]")
+        }
+        _ => { assert(false, "append([1,2], [], X) should succeed") }
+    }
+    return
+}
+
+let test_append_both_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([], [], X)
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("append", Cons(empty, Cons(empty, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, empty), "append([], [], X) should give X = []")
+        }
+        _ => { assert(false, "append([], [], X) should succeed") }
+    }
+    return
+}
+
+let test_append_verify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([1, 2], [3, 4], [1, 2, 3, 4])
+    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list2: Term = int_list(Cons(3, Cons(4, Nil)))
+    let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Cons(4, Nil)))))
+    let query: Goals = Cons(
+        Compound("append", Cons(list1, Cons(list2, Cons(expected, Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "append([1,2], [3,4], [1,2,3,4]) should succeed") }
+    }
+    return
+}
+
+let test_append_verify_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([1, 2], [3, 4], [1, 2, 3])  -- wrong result
+    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list2: Term = int_list(Cons(3, Cons(4, Nil)))
+    let wrong: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("append", Cons(list1, Cons(list2, Cons(wrong, Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "append([1,2], [3,4], [1,2,3]) should fail") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for member/2
+// =============================================================================
+
+let test_member_first: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(1, [1, 2, 3])
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("member", Cons(Num(1), Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "member(1, [1,2,3]) should succeed") }
+    }
+    return
+}
+
+let test_member_middle: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(2, [1, 2, 3])
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("member", Cons(Num(2), Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "member(2, [1,2,3]) should succeed") }
+    }
+    return
+}
+
+let test_member_last: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(3, [1, 2, 3])
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("member", Cons(Num(3), Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "member(3, [1,2,3]) should succeed") }
+    }
+    return
+}
+
+let test_member_not_found: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(4, [1, 2, 3])
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("member", Cons(Num(4), Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "member(4, [1,2,3]) should fail") }
+    }
+    return
+}
+
+let test_member_empty_list: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(1, [])
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("member", Cons(Num(1), Cons(empty, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "member(1, []) should fail") }
+    }
+    return
+}
+
+let test_member_unify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(X, [1, 2, 3]) - should unify X with 1 (first solution)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("member", Cons(Var("X"), Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(1)), "member(X, [1,2,3]) should give X = 1 first")
+        }
+        _ => { assert(false, "member(X, [1,2,3]) should succeed") }
+    }
+    return
+}
+
+let test_member_with_atoms: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: member(b, [a, b, c])
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("member", Cons(Atom("b"), Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "member(b, [a,b,c]) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for length/2
+// =============================================================================
+
+let test_length_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: length([], X)
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("length", Cons(empty, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(0)), "length([], X) should give X = 0")
+        }
+        _ => { assert(false, "length([], X) should succeed") }
+    }
+    return
+}
+
+let test_length_three: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: length([1, 2, 3], X)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("length", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(3)), "length([1,2,3], X) should give X = 3")
+        }
+        _ => { assert(false, "length([1,2,3], X) should succeed") }
+    }
+    return
+}
+
+let test_length_verify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: length([1, 2, 3], 3)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("length", Cons(list, Cons(Num(3), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "length([1,2,3], 3) should succeed") }
+    }
+    return
+}
+
+let test_length_verify_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: length([1, 2, 3], 4)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("length", Cons(list, Cons(Num(4), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "length([1,2,3], 4) should fail") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for reverse/2
+// =============================================================================
+
+let test_reverse_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: reverse([], X)
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("reverse", Cons(empty, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, empty), "reverse([], X) should give X = []")
+        }
+        _ => { assert(false, "reverse([], X) should succeed") }
+    }
+    return
+}
+
+let test_reverse_single: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: reverse([1], X)
+    let list: Term = int_list(Cons(1, Nil))
+    let query: Goals = Cons(
+        Compound("reverse", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, list), "reverse([1], X) should give X = [1]")
+        }
+        _ => { assert(false, "reverse([1], X) should succeed") }
+    }
+    return
+}
+
+let test_reverse_multiple: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: reverse([1, 2, 3], X)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("reverse", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let expected: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+            assert(term_equals(x_val, expected), "reverse([1,2,3], X) should give X = [3,2,1]")
+        }
+        _ => { assert(false, "reverse([1,2,3], X) should succeed") }
+    }
+    return
+}
+
+let test_reverse_verify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: reverse([1, 2, 3], [3, 2, 1])
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let reversed: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+    let query: Goals = Cons(
+        Compound("reverse", Cons(list, Cons(reversed, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "reverse([1,2,3], [3,2,1]) should succeed") }
+    }
+    return
+}
+
+let test_reverse_verify_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: reverse([1, 2, 3], [1, 2, 3])
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("reverse", Cons(list, Cons(list, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "reverse([1,2,3], [1,2,3]) should fail") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for nth0/3
+// =============================================================================
+
+let test_nth0_first: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nth0(0, [a, b, c], X)
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("nth0", Cons(Num(0), Cons(list, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("a")), "nth0(0, [a,b,c], X) should give X = a")
+        }
+        _ => { assert(false, "nth0(0, [a,b,c], X) should succeed") }
+    }
+    return
+}
+
+let test_nth0_middle: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nth0(1, [a, b, c], X)
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("nth0", Cons(Num(1), Cons(list, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("b")), "nth0(1, [a,b,c], X) should give X = b")
+        }
+        _ => { assert(false, "nth0(1, [a,b,c], X) should succeed") }
+    }
+    return
+}
+
+let test_nth0_last: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nth0(2, [a, b, c], X)
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("nth0", Cons(Num(2), Cons(list, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("c")), "nth0(2, [a,b,c], X) should give X = c")
+        }
+        _ => { assert(false, "nth0(2, [a,b,c], X) should succeed") }
+    }
+    return
+}
+
+let test_nth0_out_of_bounds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nth0(3, [a, b, c], X) - index out of bounds
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("nth0", Cons(Num(3), Cons(list, Cons(Var("X"), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "nth0(3, [a,b,c], X) should fail (out of bounds)") }
+    }
+    return
+}
+
+let test_nth0_verify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nth0(1, [1, 2, 3], 2)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("nth0", Cons(Num(1), Cons(list, Cons(Num(2), Nil)))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "nth0(1, [1,2,3], 2) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for last/2
+// =============================================================================
+
+let test_last_single: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: last([1], X)
+    let list: Term = int_list(Cons(1, Nil))
+    let query: Goals = Cons(
+        Compound("last", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(1)), "last([1], X) should give X = 1")
+        }
+        _ => { assert(false, "last([1], X) should succeed") }
+    }
+    return
+}
+
+let test_last_multiple: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: last([1, 2, 3], X)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("last", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(3)), "last([1,2,3], X) should give X = 3")
+        }
+        _ => { assert(false, "last([1,2,3], X) should succeed") }
+    }
+    return
+}
+
+let test_last_empty_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: last([], X) - empty list has no last element
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("last", Cons(empty, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "last([], X) should fail") }
+    }
+    return
+}
+
+let test_last_verify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: last([a, b, c], c)
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("last", Cons(list, Cons(Atom("c"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "last([a,b,c], c) should succeed") }
+    }
+    return
+}
+
+let test_last_verify_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: last([a, b, c], a) - a is not the last
+    let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let query: Goals = Cons(
+        Compound("last", Cons(list, Cons(Atom("a"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "last([a,b,c], a) should fail") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for try_list_builtin Dispatcher
+// =============================================================================
+
+let test_try_list_builtin_append: fn() -> void = fn() -> void {
+    let list: Term = Atom(EMPTY_LIST)
+    let goal: Term = Compound("append", Cons(list, Cons(list, Cons(Var("X"), Nil))))
+    let result: BuiltinResult = try_list_builtin(goal, Nil, empty_subst())
+    assert(is_builtin_success(result), "append/3 should return success")
+    return
+}
+
+let test_try_list_builtin_member: fn() -> void = fn() -> void {
+    let list: Term = int_list(Cons(1, Nil))
+    let goal: Term = Compound("member", Cons(Num(1), Cons(list, Nil)))
+    let result: BuiltinResult = try_list_builtin(goal, Nil, empty_subst())
+    assert(is_builtin_success(result), "member/2 should return success")
+    return
+}
+
+let test_try_list_builtin_unknown: fn() -> void = fn() -> void {
+    let goal: Term = Compound("unknown", Cons(Num(1), Nil))
+    let result: BuiltinResult = try_list_builtin(goal, Nil, empty_subst())
+    assert(is_not_builtin(result), "Unknown predicate should return BNotBuiltin")
+    return
+}
+
+// =============================================================================
+// Integration Tests
+// =============================================================================
+
+let test_list_chain: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: append([1, 2], [3], X), length(X, N), reverse(X, R)
+    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list2: Term = int_list(Cons(3, Nil))
+
+    let g1: Term = Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil))))
+    let g2: Term = Compound("length", Cons(Var("X"), Cons(Var("N"), Nil)))
+    let g3: Term = Compound("reverse", Cons(Var("X"), Cons(Var("R"), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Cons(g3, Nil)))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let n_val: Term = apply(subst, Var("N"))
+            let r_val: Term = apply(subst, Var("R"))
+
+            let expected_x: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+            let expected_r: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+
+            assert(term_equals(x_val, expected_x), "X should be [1,2,3]")
+            assert(term_equals(n_val, Num(3)), "N should be 3")
+            assert(term_equals(r_val, expected_r), "R should be [3,2,1]")
+        }
+        _ => { assert(false, "List chain query should succeed") }
+    }
+    return
+}
+
+let test_member_with_nth0: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nth0(1, [a, b, c], X), member(X, [x, b, y])
+    let list1: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+    let list2: Term = atom_list(Cons("x", Cons("b", Cons("y", Nil))))
+
+    let g1: Term = Compound("nth0", Cons(Num(1), Cons(list1, Cons(Var("X"), Nil))))
+    let g2: Term = Compound("member", Cons(Var("X"), Cons(list2, Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("b")), "X should be b")
+        }
+        _ => { assert(false, "nth0 + member query should succeed") }
+    }
+    return
+}

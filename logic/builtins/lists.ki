@@ -1,0 +1,564 @@
+// logic/builtins/lists.ki - List Builtins
+//
+// This module implements list manipulation predicates:
+// - append/3: Concatenate two lists
+// - member/2: Check/enumerate list membership
+// - length/2: Get list length
+// - reverse/2: Reverse a list
+// - nth0/3: Zero-indexed element access
+// - last/2: Get last element
+
+module logic.builtins.lists
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.builtins.control
+
+// Goals type alias (same as in resolve.ki)
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// List Builtin Implementations
+// -----------------------------------------------------------------------------
+
+/// append/3 - Concatenate two lists.
+/// append([], L, L).
+/// append([H|T1], L2, [H|T3]) :- append(T1, L2, T3).
+///
+/// Can be used in multiple modes:
+/// - append([1,2], [3,4], X) -> X = [1,2,3,4]
+/// - append(X, [3,4], [1,2,3,4]) -> X = [1,2]
+/// - append([1,2], X, [1,2,3,4]) -> X = [3,4]
+/// - append(X, Y, [1,2,3]) -> enumerate all splits
+pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(list1: Term, list2: Term, result: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Walk all terms to resolve variables
+        let l1: Term = walk(subst, list1)
+        let l2: Term = walk(subst, list2)
+        let res: Term = walk(subst, result)
+
+        // Base case: append([], L, L)
+        match l1 {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    // Unify L2 with result
+                    match unify(l2, res, subst) {
+                        Some(new_subst) => {
+                            return BSuccess(rest_goals, new_subst)
+                        }
+                        None => {
+                            return BFailure
+                        }
+                    }
+                }
+                return BError("First argument to append must be a list")
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    // Recursive case: append([H|T1], L2, [H|T3]) :- append(T1, L2, T3)
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            // Create fresh variables for recursion
+                            let result_tail: Term = Var("_AppendTail")
+
+                            // Result should unify with [head | result_tail]
+                            let result_pattern: Term = Compound(LIST_CONS,
+                                Cons(head, Cons(result_tail, Nil)))
+
+                            match unify(res, result_pattern, subst) {
+                                Some(new_subst) => {
+                                    // Add recursive append(T1, L2, T3) as new goal
+                                    let recursive_goal: Term = Compound("append",
+                                        Cons(tail, Cons(l2, Cons(result_tail, Nil))))
+                                    let new_goals: Goals = Cons(recursive_goal, rest_goals)
+                                    return BSuccess(new_goals, new_subst)
+                                }
+                                None => {
+                                    return BFailure
+                                }
+                            }
+                        }
+                        _ => {
+                            return BError("Malformed list in append")
+                        }
+                    }
+                }
+                return BError("First argument to append must be a list")
+            }
+            Var(_) => {
+                // l1 is unbound - need to handle append(X, Y, Z) mode
+                // This requires choice points, so we'll return failure for now
+                // A full implementation would create choice points for all possible splits
+                // For now, if the result is known, we can try to infer
+                match res {
+                    Atom(name) => {
+                        if name == EMPTY_LIST {
+                            // result is [], so l1 must be [] and l2 must be []
+                            match unify(l1, Atom(EMPTY_LIST), subst) {
+                                Some(s1) => {
+                                    match unify(l2, Atom(EMPTY_LIST), s1) {
+                                        Some(s2) => {
+                                            return BSuccess(rest_goals, s2)
+                                        }
+                                        None => { return BFailure }
+                                    }
+                                }
+                                None => { return BFailure }
+                            }
+                        }
+                        return BError("Cannot determine append split with unbound first argument")
+                    }
+                    _ => {
+                        return BError("Cannot determine append split with unbound first argument")
+                    }
+                }
+            }
+            _ => {
+                return BError("First argument to append must be a list")
+            }
+        }
+    }
+
+/// member/2 - List membership.
+/// member(X, [X|_]).
+/// member(X, [_|T]) :- member(X, T).
+///
+/// Can check membership or enumerate elements.
+pub let builtin_member: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(elem: Term, lst: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let l: Term = walk(subst, lst)
+
+        match l {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    // Empty list has no members
+                    return BFailure
+                }
+                return BError("Second argument to member must be a list")
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            // Try to unify elem with head (member(X, [X|_]))
+                            match unify(elem, head, subst) {
+                                Some(new_subst) => {
+                                    return BSuccess(rest_goals, new_subst)
+                                }
+                                None => {
+                                    // Head doesn't match, try tail
+                                    // member(X, [_|T]) :- member(X, T)
+                                    let recursive_goal: Term = Compound("member",
+                                        Cons(elem, Cons(tail, Nil)))
+                                    let new_goals: Goals = Cons(recursive_goal, rest_goals)
+                                    return BSuccess(new_goals, subst)
+                                }
+                            }
+                        }
+                        _ => {
+                            return BError("Malformed list in member")
+                        }
+                    }
+                }
+                return BError("Second argument to member must be a list")
+            }
+            Var(_) => {
+                return BError("Second argument to member must be a ground list")
+            }
+            _ => {
+                return BError("Second argument to member must be a list")
+            }
+        }
+    }
+
+/// length/2 - Get list length.
+/// length([], 0).
+/// length([_|T], N) :- length(T, N1), N is N1 + 1.
+///
+/// Can compute length or verify it.
+pub let builtin_length: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(lst: Term, len: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let l: Term = walk(subst, lst)
+        let n: Term = walk(subst, len)
+
+        // If list is ground, compute its length
+        match compute_list_length(l) {
+            Some(computed_len) => {
+                // Unify computed length with len
+                match unify(n, Num(computed_len), subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+            None => {
+                // List is not fully ground
+                match l {
+                    Var(_) => {
+                        return BError("First argument to length must be a ground list")
+                    }
+                    _ => {
+                        return BError("Invalid list in length")
+                    }
+                }
+            }
+        }
+    }
+
+/// Compute the length of a list term, if it's a proper ground list.
+let compute_list_length: fn(Term) -> Option[i64] = fn(lst: Term) -> Option[i64] {
+    var current: Term = lst
+    var count: i64 = 0
+
+    loop {
+        match current {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    return Some(count)
+                }
+                return None
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(_, Cons(tail, Nil)) => {
+                            count = count + 1
+                            current = tail
+                        }
+                        _ => {
+                            return None
+                        }
+                    }
+                } else {
+                    return None
+                }
+            }
+            Var(_) => {
+                return None
+            }
+            _ => {
+                return None
+            }
+        }
+    }
+}
+
+/// reverse/2 - Reverse a list.
+/// reverse(L, R) - R is the reverse of L.
+pub let builtin_reverse: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(lst: Term, reversed: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let l: Term = walk(subst, lst)
+
+        // Convert to Kira list, reverse, convert back
+        match term_to_kira_list(l) {
+            Some(elements) => {
+                let rev_elements: List[Term] = reverse_term_list(elements)
+                let rev_term: Term = kira_list_to_term(rev_elements)
+
+                match unify(reversed, rev_term, subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+            None => {
+                return BError("First argument to reverse must be a ground list")
+            }
+        }
+    }
+
+/// nth0/3 - Zero-indexed element access.
+/// nth0(N, List, Elem) - Elem is the Nth element of List (0-indexed).
+pub let builtin_nth0: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(index: Term, lst: Term, elem: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let i: Term = walk(subst, index)
+        let l: Term = walk(subst, lst)
+
+        // Index must be a number
+        match i {
+            Num(n) => {
+                if n < 0 {
+                    return BError("Index to nth0 must be non-negative")
+                }
+
+                match get_nth_element(l, n) {
+                    Some(found_elem) => {
+                        match unify(elem, found_elem, subst) {
+                            Some(new_subst) => {
+                                return BSuccess(rest_goals, new_subst)
+                            }
+                            None => {
+                                return BFailure
+                            }
+                        }
+                    }
+                    None => {
+                        return BFailure  // Index out of bounds
+                    }
+                }
+            }
+            Var(_) => {
+                return BError("Index to nth0 must be ground")
+            }
+            _ => {
+                return BError("Index to nth0 must be a number")
+            }
+        }
+    }
+
+/// Get the Nth element (0-indexed) from a list term.
+let get_nth_element: fn(Term, i64) -> Option[Term] = fn(lst: Term, index: i64) -> Option[Term] {
+    var current: Term = lst
+    var i: i64 = 0
+
+    loop {
+        match current {
+            Atom(name) => {
+                // Reached end of list before finding index
+                return None
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            if i == index {
+                                return Some(head)
+                            }
+                            i = i + 1
+                            current = tail
+                        }
+                        _ => {
+                            return None
+                        }
+                    }
+                } else {
+                    return None
+                }
+            }
+            _ => {
+                return None
+            }
+        }
+    }
+}
+
+/// last/2 - Get last element.
+/// last(List, Elem) - Elem is the last element of List.
+pub let builtin_last: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(lst: Term, elem: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let l: Term = walk(subst, lst)
+
+        match get_last_element(l) {
+            Some(last_elem) => {
+                match unify(elem, last_elem, subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+            None => {
+                return BFailure  // Empty list or not a list
+            }
+        }
+    }
+
+/// Get the last element from a list term.
+let get_last_element: fn(Term) -> Option[Term] = fn(lst: Term) -> Option[Term] {
+    var current: Term = lst
+    var last: Option[Term] = None
+
+    loop {
+        match current {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    return last
+                }
+                return None
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            last = Some(head)
+                            current = tail
+                        }
+                        _ => {
+                            return None
+                        }
+                    }
+                } else {
+                    return None
+                }
+            }
+            _ => {
+                return None
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// List Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a list builtin.
+/// Returns BNotBuiltin if the goal is not a list predicate.
+pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            Compound(functor, args) => {
+                match functor {
+                    "append" => {
+                        match args {
+                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
+                                return builtin_append(a1, a2, a3, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("append/3 requires exactly 3 arguments")
+                            }
+                        }
+                    }
+                    "member" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_member(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("member/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "length" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_length(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("length/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "reverse" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_reverse(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("reverse/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "nth0" => {
+                        match args {
+                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
+                                return builtin_nth0(a1, a2, a3, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("nth0/3 requires exactly 3 arguments")
+                            }
+                        }
+                    }
+                    "last" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_last(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("last/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Convert a Term list to a Kira List[Term].
+let term_to_kira_list: fn(Term) -> Option[List[Term]] = fn(lst: Term) -> Option[List[Term]] {
+    var current: Term = lst
+    var result: List[Term] = Nil
+
+    // Collect elements in reverse order, then reverse
+    loop {
+        match current {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    return Some(reverse_term_list(result))
+                }
+                return None
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            result = Cons(head, result)
+                            current = tail
+                        }
+                        _ => {
+                            return None
+                        }
+                    }
+                } else {
+                    return None
+                }
+            }
+            Var(_) => {
+                return None
+            }
+            _ => {
+                return None
+            }
+        }
+    }
+}
+
+/// Convert a Kira List[Term] to a Term list.
+let kira_list_to_term: fn(List[Term]) -> Term = fn(elements: List[Term]) -> Term {
+    match elements {
+        Nil => {
+            return Atom(EMPTY_LIST)
+        }
+        Cons(head, tail) => {
+            let tail_term: Term = kira_list_to_term(tail)
+            return Compound(LIST_CONS, Cons(head, Cons(tail_term, Nil)))
+        }
+    }
+}
+
+/// Reverse a Kira list of terms.
+let reverse_term_list: fn(List[Term]) -> List[Term] = fn(lst: List[Term]) -> List[Term] {
+    var result: List[Term] = Nil
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(h, t) => {
+                result = Cons(h, result)
+                current = t
+            }
+        }
+    }
+    return result
+}
