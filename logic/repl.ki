@@ -33,6 +33,7 @@ type ReplCommand =
     | QueryCmd(Goals, List[string])       // Query with goals and variable names
     | NextSolutionCmd                     // `;` - get next solution
     | ListingCmd                          // `listing.` - show all clauses
+    | ListingPredicateCmd(PredicateKey)   // `listing(pred/N).` - show specific predicate
     | ConsultCmd(string)                  // `[filename].` - load file
     | HaltCmd                             // `halt.` - exit REPL
     | HelpCmd                             // `help.` - show help
@@ -108,6 +109,13 @@ let parse_repl_input: fn(string) -> ReplCommand = fn(input: string) -> ReplComma
     }
     if trimmed == "listing." or trimmed == "listing" {
         return ListingCmd
+    }
+    // Check for listing(pred/N). syntax
+    match try_parse_listing_predicate(trimmed) {
+        Some(key) => {
+            return ListingPredicateCmd(key)
+        }
+        None => { }
     }
     if trimmed == "help." or trimmed == "help" {
         return HelpCmd
@@ -188,6 +196,142 @@ let try_parse_consult: fn(string) -> Option[string] = fn(input: string) -> Optio
         return Some(normalized)
     }
 
+    return None
+}
+
+/// Try to parse a listing predicate command: listing(pred/N). or listing(pred/N)
+/// Returns the predicate key if successful, None otherwise.
+/// Supported formats:
+///   listing(pred/N).
+///   listing(pred/N)
+let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
+    fn(input: string) -> Option[PredicateKey] {
+        let len: i64 = string_length(input)
+
+        // Must start with "listing("
+        let prefix: string = "listing("
+        let prefix_len: i64 = 8
+        if len < prefix_len {
+            return None
+        }
+        if substring(input, 0, prefix_len) != prefix {
+            return None
+        }
+
+        // Find the closing paren
+        var close_paren: i64 = -1
+        var i: i64 = prefix_len
+        loop {
+            if i >= len {
+                break
+            }
+            if char_at(input, i) == ")" {
+                close_paren = i
+                break
+            }
+            i = i + 1
+        }
+
+        if close_paren < 0 {
+            return None
+        }
+
+        // Get the predicate spec (between parens): "pred/N"
+        let pred_spec: string = substring(input, prefix_len, close_paren)
+
+        // Check what follows the closing paren
+        let after_paren: string = substring(input, close_paren + 1, len)
+        let after_trimmed: string = trim(after_paren)
+        if after_trimmed != "" and after_trimmed != "." {
+            return None
+        }
+
+        // Parse pred/N format
+        return parse_predicate_spec(pred_spec)
+    }
+
+/// Parse a predicate spec like "pred/N" into a PredicateKey.
+let parse_predicate_spec: fn(string) -> Option[PredicateKey] =
+    fn(spec: string) -> Option[PredicateKey] {
+        let len: i64 = string_length(spec)
+
+        // Find the slash
+        var slash_pos: i64 = -1
+        var i: i64 = 0
+        loop {
+            if i >= len {
+                break
+            }
+            if char_at(spec, i) == "/" {
+                slash_pos = i
+                break
+            }
+            i = i + 1
+        }
+
+        if slash_pos < 0 or slash_pos == 0 or slash_pos == len - 1 {
+            return None
+        }
+
+        // Get name and arity parts
+        let name: string = trim(substring(spec, 0, slash_pos))
+        let arity_str: string = trim(substring(spec, slash_pos + 1, len))
+
+        if string_length(name) == 0 or string_length(arity_str) == 0 {
+            return None
+        }
+
+        // Parse arity as integer
+        match parse_positive_int(arity_str) {
+            Some(arity) => {
+                return Some(PredicateKey { name: name, arity: arity })
+            }
+            None => {
+                return None
+            }
+        }
+    }
+
+/// Parse a string as a non-negative integer.
+let parse_positive_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
+    let len: i64 = string_length(s)
+    if len == 0 {
+        return None
+    }
+
+    var result: i64 = 0
+    var i: i64 = 0
+    loop {
+        if i >= len {
+            break
+        }
+        let c: string = char_at(s, i)
+        match char_to_digit(c) {
+            Some(d) => {
+                result = result * 10 + d
+            }
+            None => {
+                return None
+            }
+        }
+        i = i + 1
+    }
+
+    return Some(result)
+}
+
+/// Convert a digit character to its integer value.
+let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
+    if c == "0" { return Some(0) }
+    if c == "1" { return Some(1) }
+    if c == "2" { return Some(2) }
+    if c == "3" { return Some(3) }
+    if c == "4" { return Some(4) }
+    if c == "5" { return Some(5) }
+    if c == "6" { return Some(6) }
+    if c == "7" { return Some(7) }
+    if c == "8" { return Some(8) }
+    if c == "9" { return Some(9) }
     return None
 }
 
@@ -468,6 +612,21 @@ effect fn print_clauses(clauses: List[Clause]) -> IO[void] {
     }
 }
 
+/// Handle the listing(pred/N) command - show clauses for a specific predicate.
+effect fn handle_listing_predicate(state: ReplState, key: PredicateKey) -> IO[void] {
+    let clauses: List[Clause] = clauses_for_predicate(state.program, key)
+    match clauses {
+        Nil => {
+            std.io.println("% No clauses for " + predicate_key_to_string(key))
+            return
+        }
+        _ => {
+            print_clauses(clauses)
+            return
+        }
+    }
+}
+
 /// Handle the consult command - load a file.
 effect fn handle_consult(state: ReplState, filename: string) -> IO[ReplState] {
     std.io.println("% loading " + filename + "...")
@@ -495,12 +654,13 @@ effect fn show_help() -> IO[void] {
     std.io.println("Kira Logic Programming Engine - REPL")
     std.io.println("")
     std.io.println("Commands:")
-    std.io.println("  <query>.       - Execute a query (e.g., parent(tom, X).)")
-    std.io.println("  ;              - Get next solution")
-    std.io.println("  [filename].    - Load/consult a Prolog file")
-    std.io.println("  listing.       - Show all clauses in the program")
-    std.io.println("  help.          - Show this help message")
-    std.io.println("  halt.          - Exit the REPL")
+    std.io.println("  <query>.         - Execute a query (e.g., parent(tom, X).)")
+    std.io.println("  ;                - Get next solution")
+    std.io.println("  [filename].      - Load/consult a Prolog file")
+    std.io.println("  listing.         - Show all clauses in the program")
+    std.io.println("  listing(pred/N). - Show clauses for predicate pred with arity N")
+    std.io.println("  help.            - Show this help message")
+    std.io.println("  halt.            - Exit the REPL")
     std.io.println("")
     std.io.println("Query syntax:")
     std.io.println("  - Atoms: lowercase identifiers (tom, bob, parent)")
@@ -519,6 +679,177 @@ effect fn show_help() -> IO[void] {
 }
 
 // -----------------------------------------------------------------------------
+// Multi-line Input
+// -----------------------------------------------------------------------------
+
+/// Read input, continuing on multiple lines if the input appears incomplete.
+/// Input is considered incomplete if:
+///   - It has unclosed brackets: (, [, {
+///   - It doesn't end with a period (for queries and clauses)
+/// Special commands (halt, help, listing, ;) are not subject to multi-line.
+effect fn read_multiline_input(accumulated: string) -> IO[string] {
+    let line: string = std.io.read_line()
+    let combined: string = if string_length(accumulated) == 0 {
+        line
+    } else {
+        accumulated + " " + line
+    }
+    let trimmed: string = trim(combined)
+
+    // Check if this is a special command that doesn't need continuation
+    if is_complete_input(trimmed) {
+        return combined
+    }
+
+    // Check if input needs continuation
+    if needs_continuation(trimmed) {
+        // Print continuation prompt
+        std.io.print("|  ")
+        return read_multiline_input(combined)
+    }
+
+    return combined
+}
+
+/// Check if input is a special command that is always complete.
+let is_special_command: fn(string) -> bool = fn(input: string) -> bool {
+    if input == "halt." or input == "halt" {
+        return true
+    }
+    if input == "listing." or input == "listing" {
+        return true
+    }
+    if input == "help." or input == "help" {
+        return true
+    }
+    if input == ";" {
+        return true
+    }
+    if string_length(input) == 0 {
+        return true
+    }
+    // Check for listing(pred/N) pattern
+    if string_length(input) >= 8 and substring(input, 0, 8) == "listing(" {
+        return true
+    }
+    return false
+}
+
+/// Check if input is complete and doesn't need more lines.
+let is_complete_input: fn(string) -> bool = fn(input: string) -> bool {
+    // Special commands are always complete
+    if is_special_command(input) {
+        return true
+    }
+    // Consult syntax [filename] is complete when balanced
+    if string_length(input) > 0 and char_at(input, 0) == "[" {
+        return brackets_balanced(input)
+    }
+    return false
+}
+
+/// Check if input needs continuation (more lines).
+let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
+    let len: i64 = string_length(input)
+
+    // Empty input doesn't need continuation
+    if len == 0 {
+        return false
+    }
+
+    // Check for unbalanced brackets
+    if not brackets_balanced(input) {
+        return true
+    }
+
+    // Check if input ends with a period (indicating completion)
+    // Skip trailing whitespace to find the last significant char
+    var i: i64 = len - 1
+    loop {
+        if i < 0 {
+            break
+        }
+        let c: string = char_at(input, i)
+        if c != " " and c != "\t" and c != "\n" and c != "\r" {
+            if c == "." {
+                return false  // Ends with period, complete
+            }
+            break
+        }
+        i = i - 1
+    }
+
+    // Doesn't end with period, needs continuation
+    return true
+}
+
+/// Check if all brackets are balanced in the input.
+/// Considers: (), [], {}
+/// Also handles quoted strings where brackets don't count.
+let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
+    let len: i64 = string_length(input)
+    var paren_depth: i64 = 0
+    var bracket_depth: i64 = 0
+    var brace_depth: i64 = 0
+    var in_single_quote: bool = false
+    var in_double_quote: bool = false
+    var i: i64 = 0
+
+    loop {
+        if i >= len {
+            break
+        }
+        let c: string = char_at(input, i)
+
+        // Handle escape sequences in quotes
+        if (in_single_quote or in_double_quote) and c == "\\" and i + 1 < len {
+            i = i + 2  // Skip escaped character
+            continue
+        }
+
+        // Toggle quote states
+        if c == "'" and not in_double_quote {
+            in_single_quote = not in_single_quote
+            i = i + 1
+            continue
+        }
+        if c == "\"" and not in_single_quote {
+            in_double_quote = not in_double_quote
+            i = i + 1
+            continue
+        }
+
+        // Count brackets only outside quotes
+        if not in_single_quote and not in_double_quote {
+            if c == "(" {
+                paren_depth = paren_depth + 1
+            }
+            if c == ")" {
+                paren_depth = paren_depth - 1
+            }
+            if c == "[" {
+                bracket_depth = bracket_depth + 1
+            }
+            if c == "]" {
+                bracket_depth = bracket_depth - 1
+            }
+            if c == "{" {
+                brace_depth = brace_depth + 1
+            }
+            if c == "}" {
+                brace_depth = brace_depth - 1
+            }
+        }
+
+        i = i + 1
+    }
+
+    // Balanced if all depths are zero and not in a quote
+    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0
+        and not in_single_quote and not in_double_quote
+}
+
+// -----------------------------------------------------------------------------
 // REPL Loop
 // -----------------------------------------------------------------------------
 
@@ -527,8 +858,8 @@ pub effect fn repl_loop(state: ReplState) -> IO[void] {
     // Print prompt
     std.io.print("?- ")
 
-    // Read input
-    let input: string = std.io.read_line()
+    // Read input (with multi-line support)
+    let input: string = read_multiline_input("")
 
     // Parse command using the enhanced parser
     let cmd: ReplCommand = parse_repl_input(input)
@@ -545,6 +876,10 @@ pub effect fn repl_loop(state: ReplState) -> IO[void] {
         }
         ListingCmd => {
             handle_listing(state)
+            return repl_loop(state)
+        }
+        ListingPredicateCmd(key) => {
+            handle_listing_predicate(state, key)
             return repl_loop(state)
         }
         ConsultCmd(filename) => {

@@ -182,10 +182,10 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Improve error messages throughout
 
 ### 5.2 REPL Improvements
-- [ ] Add `help.` command
-- [ ] Add `listing(pred/N).` for specific predicate
-- [ ] Better handling of multi-line input
-- [ ] Display query variables in original order
+- [x] Add `help.` command
+- [x] Add `listing(pred/N).` for specific predicate
+- [x] Better handling of multi-line input
+- [x] Display query variables in original order
 
 ### 5.3 Additional List Predicates
 - [ ] Implement `msort/2`
