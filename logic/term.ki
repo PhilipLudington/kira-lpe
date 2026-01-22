@@ -1,0 +1,479 @@
+// logic/term.ki - Term ADT for logic programming
+//
+// Terms are the fundamental data structure in Prolog-style logic programming.
+// Everything is a term: variables, atoms, numbers, and compound structures.
+
+module logic.term
+
+// A logic term - the core data type
+pub type Term =
+    | Var(string)                      // Logic variable: X, Y, _Temp
+    | Atom(string)                     // Constant: foo, bar, 'hello world'
+    | Num(i64)                         // Integer: 42, -7
+    | Compound(string, List[Term])     // Structure: foo(X, bar, 3)
+
+// Empty list atom constant
+pub let EMPTY_LIST: string = "[]"
+
+// List cons functor
+pub let LIST_CONS: string = "."
+
+// -----------------------------------------------------------------------------
+// Structural Equality
+// -----------------------------------------------------------------------------
+
+/// Check if two terms are structurally equal.
+/// Variables are equal only if they have the same name.
+pub let term_equals: fn(Term, Term) -> bool = fn(t1: Term, t2: Term) -> bool {
+    match (t1, t2) {
+        (Var(v1), Var(v2)) => {
+            return v1 == v2
+        }
+        (Atom(a1), Atom(a2)) => {
+            return a1 == a2
+        }
+        (Num(n1), Num(n2)) => {
+            return n1 == n2
+        }
+        (Compound(f1, args1), Compound(f2, args2)) => {
+            if f1 != f2 {
+                return false
+            }
+            return term_list_equals(args1, args2)
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+/// Check if two lists of terms are structurally equal.
+let term_list_equals: fn(List[Term], List[Term]) -> bool =
+    fn(ts1: List[Term], ts2: List[Term]) -> bool {
+        match (ts1, ts2) {
+            (Nil, Nil) => {
+                return true
+            }
+            (Cons(h1, t1), Cons(h2, t2)) => {
+                if not term_equals(h1, h2) {
+                    return false
+                }
+                return term_list_equals(t1, t2)
+            }
+            _ => {
+                return false
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// String Conversion (for debugging)
+// -----------------------------------------------------------------------------
+
+/// Convert a term to its string representation.
+/// Lists are displayed in [a, b, c] notation when possible.
+pub let term_to_string: fn(Term) -> string = fn(t: Term) -> string {
+    match t {
+        Var(name) => {
+            return name
+        }
+        Atom(name) => {
+            return name
+        }
+        Num(n) => {
+            return int_to_string(n)
+        }
+        Compound(functor, args) => {
+            // Check if this is a list
+            if functor == LIST_CONS {
+                return list_term_to_string(t)
+            }
+            // Regular compound term
+            let args_str: string = term_list_to_string(args)
+            return functor + "(" + args_str + ")"
+        }
+    }
+}
+
+/// Convert a list of terms to comma-separated string.
+let term_list_to_string: fn(List[Term]) -> string = fn(ts: List[Term]) -> string {
+    match ts {
+        Nil => {
+            return ""
+        }
+        Cons(h, Nil) => {
+            return term_to_string(h)
+        }
+        Cons(h, t) => {
+            return term_to_string(h) + ", " + term_list_to_string(t)
+        }
+    }
+}
+
+/// Convert a list term to [a, b, c] notation.
+/// Falls back to .(H, T) notation if the tail is not a proper list.
+let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
+    var elements: List[string] = Nil
+    var current: Term = t
+    var is_proper_list: bool = true
+    var tail_str: string = ""
+
+    // Collect list elements
+    loop {
+        match current {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    break
+                }
+                // Non-empty-list atom as tail
+                is_proper_list = false
+                tail_str = name
+                break
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            elements = Cons(term_to_string(head), elements)
+                            current = tail
+                        }
+                        _ => {
+                            // Malformed list
+                            is_proper_list = false
+                            tail_str = term_to_string(current)
+                            break
+                        }
+                    }
+                } else {
+                    // Non-list compound as tail
+                    is_proper_list = false
+                    tail_str = term_to_string(current)
+                    break
+                }
+            }
+            Var(name) => {
+                // Variable tail: [a, b | X]
+                is_proper_list = false
+                tail_str = name
+                break
+            }
+            Num(n) => {
+                // Number as tail (unusual)
+                is_proper_list = false
+                tail_str = int_to_string(n)
+                break
+            }
+        }
+    }
+
+    // Reverse elements to get correct order
+    let reversed: List[string] = reverse_string_list(elements)
+    let elements_str: string = join_strings(reversed, ", ")
+
+    if is_proper_list {
+        return "[" + elements_str + "]"
+    } else {
+        if list_length(elements) > 0 {
+            return "[" + elements_str + " | " + tail_str + "]"
+        } else {
+            return "[" + tail_str + "]"
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// List Helpers
+// -----------------------------------------------------------------------------
+
+/// Check if a term represents a list (proper or improper).
+pub let is_list: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Atom(name) => {
+            return name == EMPTY_LIST
+        }
+        Compound(functor, args) => {
+            if functor != LIST_CONS {
+                return false
+            }
+            match args {
+                Cons(_, Cons(tail, Nil)) => {
+                    return is_list(tail)
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+/// Check if a term is the empty list.
+pub let is_empty_list: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Atom(name) => {
+            return name == EMPTY_LIST
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+/// Convert a Kira list of terms to a Term representing a Prolog list.
+/// list_to_term([a, b, c]) = .(a, .(b, .(c, [])))
+pub let list_to_term: fn(List[Term]) -> Term = fn(elements: List[Term]) -> Term {
+    match elements {
+        Nil => {
+            return Atom(EMPTY_LIST)
+        }
+        Cons(head, tail) => {
+            let tail_term: Term = list_to_term(tail)
+            return Compound(LIST_CONS, Cons(head, Cons(tail_term, Nil)))
+        }
+    }
+}
+
+/// Convert a Term representing a Prolog list to a Kira list.
+/// Returns None if the term is not a proper list.
+pub let term_to_list: fn(Term) -> Option[List[Term]] = fn(t: Term) -> Option[List[Term]] {
+    match t {
+        Atom(name) => {
+            if name == EMPTY_LIST {
+                return Some(Nil)
+            }
+            return None
+        }
+        Compound(functor, args) => {
+            if functor != LIST_CONS {
+                return None
+            }
+            match args {
+                Cons(head, Cons(tail, Nil)) => {
+                    match term_to_list(tail) {
+                        Some(rest) => {
+                            return Some(Cons(head, rest))
+                        }
+                        None => {
+                            return None
+                        }
+                    }
+                }
+                _ => {
+                    return None
+                }
+            }
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+/// Get the head and tail of a list term.
+/// Returns None if not a cons cell.
+pub let list_head_tail: fn(Term) -> Option[(Term, Term)] = fn(t: Term) -> Option[(Term, Term)] {
+    match t {
+        Compound(functor, args) => {
+            if functor != LIST_CONS {
+                return None
+            }
+            match args {
+                Cons(head, Cons(tail, Nil)) => {
+                    return Some((head, tail))
+                }
+                _ => {
+                    return None
+                }
+            }
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Term Constructors (convenience functions)
+// -----------------------------------------------------------------------------
+
+/// Create a variable term.
+pub let var: fn(string) -> Term = fn(name: string) -> Term {
+    return Var(name)
+}
+
+/// Create an atom term.
+pub let atom: fn(string) -> Term = fn(name: string) -> Term {
+    return Atom(name)
+}
+
+/// Create a number term.
+pub let num: fn(i64) -> Term = fn(n: i64) -> Term {
+    return Num(n)
+}
+
+/// Create a compound term.
+pub let compound: fn(string, List[Term]) -> Term =
+    fn(functor: string, args: List[Term]) -> Term {
+        return Compound(functor, args)
+    }
+
+/// Create the empty list term.
+pub let empty_list: fn() -> Term = fn() -> Term {
+    return Atom(EMPTY_LIST)
+}
+
+/// Create a cons cell (list pair).
+pub let cons: fn(Term, Term) -> Term = fn(head: Term, tail: Term) -> Term {
+    return Compound(LIST_CONS, Cons(head, Cons(tail, Nil)))
+}
+
+// -----------------------------------------------------------------------------
+// Term Inspection
+// -----------------------------------------------------------------------------
+
+/// Check if a term is a variable.
+pub let is_var: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Var(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if a term is an atom.
+pub let is_atom: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Atom(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if a term is a number.
+pub let is_num: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Num(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if a term is a compound term.
+pub let is_compound: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Compound(_, _) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Get the functor name and arity of a term.
+/// For atoms, arity is 0. For variables and numbers, returns None.
+pub let functor_arity: fn(Term) -> Option[(string, i64)] = fn(t: Term) -> Option[(string, i64)] {
+    match t {
+        Atom(name) => {
+            return Some((name, 0))
+        }
+        Compound(name, args) => {
+            return Some((name, list_length(args)))
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions (stdlib-like, would normally come from std library)
+// -----------------------------------------------------------------------------
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
+
+/// Reverse a list of strings.
+let reverse_string_list: fn(List[string]) -> List[string] =
+    fn(lst: List[string]) -> List[string] {
+        var result: List[string] = Nil
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => { break }
+                Cons(h, t) => {
+                    result = Cons(h, result)
+                    current = t
+                }
+            }
+        }
+        return result
+    }
+
+/// Join a list of strings with a separator.
+let join_strings: fn(List[string], string) -> string =
+    fn(strs: List[string], sep: string) -> string {
+        match strs {
+            Nil => { return "" }
+            Cons(h, Nil) => { return h }
+            Cons(h, t) => { return h + sep + join_strings(t, sep) }
+        }
+    }
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}

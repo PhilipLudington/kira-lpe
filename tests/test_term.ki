@@ -1,0 +1,490 @@
+// tests/test_term.ki - Tests for Term ADT
+//
+// Tests cover: term equality, string conversion, list helpers, and constructors.
+
+module tests.test_term
+
+import logic.term
+
+// -----------------------------------------------------------------------------
+// Test: Term Equality
+// -----------------------------------------------------------------------------
+
+let test_var_equals_same_name: fn() -> void = fn() -> void {
+    let v1: Term = Var("X")
+    let v2: Term = Var("X")
+    assert(term_equals(v1, v2), "Variables with same name should be equal")
+    return
+}
+
+let test_var_not_equals_different_name: fn() -> void = fn() -> void {
+    let v1: Term = Var("X")
+    let v2: Term = Var("Y")
+    assert(not term_equals(v1, v2), "Variables with different names should not be equal")
+    return
+}
+
+let test_atom_equals_same_name: fn() -> void = fn() -> void {
+    let a1: Term = Atom("foo")
+    let a2: Term = Atom("foo")
+    assert(term_equals(a1, a2), "Atoms with same name should be equal")
+    return
+}
+
+let test_atom_not_equals_different_name: fn() -> void = fn() -> void {
+    let a1: Term = Atom("foo")
+    let a2: Term = Atom("bar")
+    assert(not term_equals(a1, a2), "Atoms with different names should not be equal")
+    return
+}
+
+let test_num_equals_same_value: fn() -> void = fn() -> void {
+    let n1: Term = Num(42)
+    let n2: Term = Num(42)
+    assert(term_equals(n1, n2), "Numbers with same value should be equal")
+    return
+}
+
+let test_num_not_equals_different_value: fn() -> void = fn() -> void {
+    let n1: Term = Num(42)
+    let n2: Term = Num(7)
+    assert(not term_equals(n1, n2), "Numbers with different values should not be equal")
+    return
+}
+
+let test_compound_equals_same_structure: fn() -> void = fn() -> void {
+    let c1: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    let c2: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    assert(term_equals(c1, c2), "Compounds with same structure should be equal")
+    return
+}
+
+let test_compound_not_equals_different_functor: fn() -> void = fn() -> void {
+    let c1: Term = Compound("foo", Cons(Atom("a"), Nil))
+    let c2: Term = Compound("bar", Cons(Atom("a"), Nil))
+    assert(not term_equals(c1, c2), "Compounds with different functors should not be equal")
+    return
+}
+
+let test_compound_not_equals_different_arity: fn() -> void = fn() -> void {
+    let c1: Term = Compound("foo", Cons(Atom("a"), Nil))
+    let c2: Term = Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil)))
+    assert(not term_equals(c1, c2), "Compounds with different arities should not be equal")
+    return
+}
+
+let test_compound_not_equals_different_args: fn() -> void = fn() -> void {
+    let c1: Term = Compound("foo", Cons(Atom("a"), Nil))
+    let c2: Term = Compound("foo", Cons(Atom("b"), Nil))
+    assert(not term_equals(c1, c2), "Compounds with different args should not be equal")
+    return
+}
+
+let test_different_types_not_equal: fn() -> void = fn() -> void {
+    let v: Term = Var("X")
+    let a: Term = Atom("X")
+    let n: Term = Num(42)
+    let c: Term = Compound("X", Nil)
+
+    assert(not term_equals(v, a), "Var should not equal Atom")
+    assert(not term_equals(v, n), "Var should not equal Num")
+    assert(not term_equals(a, n), "Atom should not equal Num")
+    assert(not term_equals(a, c), "Atom should not equal Compound")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: String Conversion
+// -----------------------------------------------------------------------------
+
+let test_var_to_string: fn() -> void = fn() -> void {
+    let v: Term = Var("X")
+    assert(term_to_string(v) == "X", "Variable string should be its name")
+    return
+}
+
+let test_atom_to_string: fn() -> void = fn() -> void {
+    let a: Term = Atom("foo")
+    assert(term_to_string(a) == "foo", "Atom string should be its name")
+    return
+}
+
+let test_num_to_string_positive: fn() -> void = fn() -> void {
+    let n: Term = Num(42)
+    assert(term_to_string(n) == "42", "Positive number string conversion")
+    return
+}
+
+let test_num_to_string_negative: fn() -> void = fn() -> void {
+    let n: Term = Num(-7)
+    assert(term_to_string(n) == "-7", "Negative number string conversion")
+    return
+}
+
+let test_num_to_string_zero: fn() -> void = fn() -> void {
+    let n: Term = Num(0)
+    assert(term_to_string(n) == "0", "Zero string conversion")
+    return
+}
+
+let test_compound_to_string: fn() -> void = fn() -> void {
+    let c: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    assert(term_to_string(c) == "foo(a, 1)", "Compound term string conversion")
+    return
+}
+
+let test_nested_compound_to_string: fn() -> void = fn() -> void {
+    let inner: Term = Compound("bar", Cons(Var("X"), Nil))
+    let outer: Term = Compound("foo", Cons(inner, Cons(Atom("a"), Nil)))
+    assert(term_to_string(outer) == "foo(bar(X), a)", "Nested compound string conversion")
+    return
+}
+
+let test_empty_list_to_string: fn() -> void = fn() -> void {
+    let empty: Term = Atom("[]")
+    assert(term_to_string(empty) == "[]", "Empty list string conversion")
+    return
+}
+
+let test_simple_list_to_string: fn() -> void = fn() -> void {
+    // [1, 2, 3]
+    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    assert(term_to_string(list) == "[1, 2, 3]", "Simple list string conversion")
+    return
+}
+
+let test_mixed_list_to_string: fn() -> void = fn() -> void {
+    // [a, X, 42]
+    let list: Term = list_to_term(Cons(Atom("a"), Cons(Var("X"), Cons(Num(42), Nil))))
+    assert(term_to_string(list) == "[a, X, 42]", "Mixed list string conversion")
+    return
+}
+
+let test_improper_list_to_string: fn() -> void = fn() -> void {
+    // [1, 2 | X]
+    let list: Term = cons(Num(1), cons(Num(2), Var("X")))
+    assert(term_to_string(list) == "[1, 2 | X]", "Improper list string conversion")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: List Helpers
+// -----------------------------------------------------------------------------
+
+let test_is_list_empty: fn() -> void = fn() -> void {
+    let empty: Term = Atom("[]")
+    assert(is_list(empty), "Empty list should be a list")
+    return
+}
+
+let test_is_list_simple: fn() -> void = fn() -> void {
+    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
+    assert(is_list(list), "Simple list should be a list")
+    return
+}
+
+let test_is_list_non_list_atom: fn() -> void = fn() -> void {
+    let a: Term = Atom("foo")
+    assert(not is_list(a), "Non-list atom should not be a list")
+    return
+}
+
+let test_is_list_variable: fn() -> void = fn() -> void {
+    let v: Term = Var("X")
+    assert(not is_list(v), "Variable should not be a list")
+    return
+}
+
+let test_is_list_non_list_compound: fn() -> void = fn() -> void {
+    let c: Term = Compound("foo", Cons(Num(1), Nil))
+    assert(not is_list(c), "Non-list compound should not be a list")
+    return
+}
+
+let test_is_empty_list_true: fn() -> void = fn() -> void {
+    let empty: Term = Atom("[]")
+    assert(is_empty_list(empty), "[] should be empty list")
+    return
+}
+
+let test_is_empty_list_false: fn() -> void = fn() -> void {
+    let non_empty: Term = list_to_term(Cons(Num(1), Nil))
+    assert(not is_empty_list(non_empty), "[1] should not be empty list")
+    return
+}
+
+let test_list_to_term_empty: fn() -> void = fn() -> void {
+    let result: Term = list_to_term(Nil)
+    assert(term_equals(result, Atom("[]")), "Empty Kira list should convert to []")
+    return
+}
+
+let test_list_to_term_single: fn() -> void = fn() -> void {
+    let result: Term = list_to_term(Cons(Num(1), Nil))
+    let expected: Term = cons(Num(1), Atom("[]"))
+    assert(term_equals(result, expected), "Single element list conversion")
+    return
+}
+
+let test_list_to_term_multiple: fn() -> void = fn() -> void {
+    let result: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    // .(1, .(2, .(3, [])))
+    let expected: Term = cons(Num(1), cons(Num(2), cons(Num(3), Atom("[]"))))
+    assert(term_equals(result, expected), "Multiple element list conversion")
+    return
+}
+
+let test_term_to_list_empty: fn() -> void = fn() -> void {
+    let empty: Term = Atom("[]")
+    match term_to_list(empty) {
+        Some(Nil) => { return }
+        _ => { assert(false, "Empty list should convert to Nil") }
+    }
+    return
+}
+
+let test_term_to_list_simple: fn() -> void = fn() -> void {
+    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
+    match term_to_list(list) {
+        Some(result) => {
+            match result {
+                Cons(Num(1), Cons(Num(2), Nil)) => { return }
+                _ => { assert(false, "List elements should match") }
+            }
+        }
+        None => { assert(false, "Should successfully convert list") }
+    }
+    return
+}
+
+let test_term_to_list_non_list: fn() -> void = fn() -> void {
+    let non_list: Term = Atom("foo")
+    match term_to_list(non_list) {
+        None => { return }
+        Some(_) => { assert(false, "Non-list should return None") }
+    }
+    return
+}
+
+let test_term_to_list_improper: fn() -> void = fn() -> void {
+    // [1 | X] is not a proper list
+    let improper: Term = cons(Num(1), Var("X"))
+    match term_to_list(improper) {
+        None => { return }
+        Some(_) => { assert(false, "Improper list should return None") }
+    }
+    return
+}
+
+let test_list_head_tail: fn() -> void = fn() -> void {
+    let list: Term = cons(Num(1), cons(Num(2), Atom("[]")))
+    match list_head_tail(list) {
+        Some((head, tail)) => {
+            assert(term_equals(head, Num(1)), "Head should be 1")
+            assert(term_equals(tail, cons(Num(2), Atom("[]"))), "Tail should be [2]")
+        }
+        None => { assert(false, "Should get head and tail") }
+    }
+    return
+}
+
+let test_list_head_tail_non_list: fn() -> void = fn() -> void {
+    let non_list: Term = Atom("foo")
+    match list_head_tail(non_list) {
+        None => { return }
+        Some(_) => { assert(false, "Non-list should return None") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Constructors
+// -----------------------------------------------------------------------------
+
+let test_var_constructor: fn() -> void = fn() -> void {
+    let v: Term = var("X")
+    assert(term_equals(v, Var("X")), "var constructor should create Var")
+    return
+}
+
+let test_atom_constructor: fn() -> void = fn() -> void {
+    let a: Term = atom("foo")
+    assert(term_equals(a, Atom("foo")), "atom constructor should create Atom")
+    return
+}
+
+let test_num_constructor: fn() -> void = fn() -> void {
+    let n: Term = num(42)
+    assert(term_equals(n, Num(42)), "num constructor should create Num")
+    return
+}
+
+let test_compound_constructor: fn() -> void = fn() -> void {
+    let c: Term = compound("foo", Cons(Atom("a"), Nil))
+    assert(term_equals(c, Compound("foo", Cons(Atom("a"), Nil))), "compound constructor should create Compound")
+    return
+}
+
+let test_empty_list_constructor: fn() -> void = fn() -> void {
+    let e: Term = empty_list()
+    assert(term_equals(e, Atom("[]")), "empty_list constructor should create []")
+    return
+}
+
+let test_cons_constructor: fn() -> void = fn() -> void {
+    let c: Term = cons(Num(1), Atom("[]"))
+    let expected: Term = Compound(".", Cons(Num(1), Cons(Atom("[]"), Nil)))
+    assert(term_equals(c, expected), "cons constructor should create list cons cell")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Type Predicates
+// -----------------------------------------------------------------------------
+
+let test_is_var: fn() -> void = fn() -> void {
+    assert(is_var(Var("X")), "Var should be recognized")
+    assert(not is_var(Atom("X")), "Atom should not be Var")
+    assert(not is_var(Num(1)), "Num should not be Var")
+    assert(not is_var(Compound("f", Nil)), "Compound should not be Var")
+    return
+}
+
+let test_is_atom: fn() -> void = fn() -> void {
+    assert(is_atom(Atom("foo")), "Atom should be recognized")
+    assert(not is_atom(Var("X")), "Var should not be Atom")
+    assert(not is_atom(Num(1)), "Num should not be Atom")
+    assert(not is_atom(Compound("f", Nil)), "Compound should not be Atom")
+    return
+}
+
+let test_is_num: fn() -> void = fn() -> void {
+    assert(is_num(Num(42)), "Num should be recognized")
+    assert(not is_num(Var("X")), "Var should not be Num")
+    assert(not is_num(Atom("42")), "Atom should not be Num")
+    assert(not is_num(Compound("f", Nil)), "Compound should not be Num")
+    return
+}
+
+let test_is_compound: fn() -> void = fn() -> void {
+    assert(is_compound(Compound("f", Nil)), "Compound should be recognized")
+    assert(not is_compound(Var("X")), "Var should not be Compound")
+    assert(not is_compound(Atom("f")), "Atom should not be Compound")
+    assert(not is_compound(Num(1)), "Num should not be Compound")
+    return
+}
+
+let test_functor_arity_atom: fn() -> void = fn() -> void {
+    let a: Term = Atom("foo")
+    match functor_arity(a) {
+        Some((name, arity)) => {
+            assert(name == "foo", "Functor name should be foo")
+            assert(arity == 0, "Atom arity should be 0")
+        }
+        None => { assert(false, "Atom should have functor/arity") }
+    }
+    return
+}
+
+let test_functor_arity_compound: fn() -> void = fn() -> void {
+    let c: Term = Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil)))
+    match functor_arity(c) {
+        Some((name, arity)) => {
+            assert(name == "foo", "Functor name should be foo")
+            assert(arity == 2, "Compound arity should be 2")
+        }
+        None => { assert(false, "Compound should have functor/arity") }
+    }
+    return
+}
+
+let test_functor_arity_var: fn() -> void = fn() -> void {
+    let v: Term = Var("X")
+    match functor_arity(v) {
+        None => { return }
+        Some(_) => { assert(false, "Var should not have functor/arity") }
+    }
+    return
+}
+
+let test_functor_arity_num: fn() -> void = fn() -> void {
+    let n: Term = Num(42)
+    match functor_arity(n) {
+        None => { return }
+        Some(_) => { assert(false, "Num should not have functor/arity") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running term tests...")
+
+    // Equality tests
+    test_var_equals_same_name()
+    test_var_not_equals_different_name()
+    test_atom_equals_same_name()
+    test_atom_not_equals_different_name()
+    test_num_equals_same_value()
+    test_num_not_equals_different_value()
+    test_compound_equals_same_structure()
+    test_compound_not_equals_different_functor()
+    test_compound_not_equals_different_arity()
+    test_compound_not_equals_different_args()
+    test_different_types_not_equal()
+
+    // String conversion tests
+    test_var_to_string()
+    test_atom_to_string()
+    test_num_to_string_positive()
+    test_num_to_string_negative()
+    test_num_to_string_zero()
+    test_compound_to_string()
+    test_nested_compound_to_string()
+    test_empty_list_to_string()
+    test_simple_list_to_string()
+    test_mixed_list_to_string()
+    test_improper_list_to_string()
+
+    // List helper tests
+    test_is_list_empty()
+    test_is_list_simple()
+    test_is_list_non_list_atom()
+    test_is_list_variable()
+    test_is_list_non_list_compound()
+    test_is_empty_list_true()
+    test_is_empty_list_false()
+    test_list_to_term_empty()
+    test_list_to_term_single()
+    test_list_to_term_multiple()
+    test_term_to_list_empty()
+    test_term_to_list_simple()
+    test_term_to_list_non_list()
+    test_term_to_list_improper()
+    test_list_head_tail()
+    test_list_head_tail_non_list()
+
+    // Constructor tests
+    test_var_constructor()
+    test_atom_constructor()
+    test_num_constructor()
+    test_compound_constructor()
+    test_empty_list_constructor()
+    test_cons_constructor()
+
+    // Type predicate tests
+    test_is_var()
+    test_is_atom()
+    test_is_num()
+    test_is_compound()
+    test_functor_arity_atom()
+    test_functor_arity_compound()
+    test_functor_arity_var()
+    test_functor_arity_num()
+
+    std.io.println("All term tests passed!")
+    return
+}

@@ -7,11 +7,11 @@ A Prolog-style logic programming interpreter in Kira.
 ## Phase 1: Core Engine
 
 ### 1.1 Term ADT (`logic/term.ki`)
-- [ ] Define `Term` sum type with variants: `Var`, `Atom`, `Num`, `Compound`
-- [ ] Implement `term_equals` for structural equality
-- [ ] Implement `term_to_string` for debugging
-- [ ] Implement list helpers: `list_to_term`, `term_to_list`, `is_list`
-- [ ] Write tests for all term operations
+- [x] Define `Term` sum type with variants: `Var`, `Atom`, `Num`, `Compound`
+- [x] Implement `term_equals` for structural equality
+- [x] Implement `term_to_string` for debugging
+- [x] Implement list helpers: `list_to_term`, `term_to_list`, `is_list`
+- [x] Write tests for all term operations
 
 ### 1.2 Substitution (`logic/substitution.ki`)
 - [ ] Define `Binding` record type
