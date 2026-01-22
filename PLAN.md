@@ -188,10 +188,10 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Display query variables in original order
 
 ### 5.3 Additional List Predicates
-- [ ] Implement `msort/2`
-- [ ] Implement `sort/2`
-- [ ] Implement `select/3`
-- [ ] Implement `permutation/2`
+- [x] Implement `msort/2`
+- [x] Implement `sort/2`
+- [x] Implement `select/3`
+- [x] Implement `permutation/2`
 
 ### 5.4 Performance
 - [ ] Add first-argument indexing to clause lookup
