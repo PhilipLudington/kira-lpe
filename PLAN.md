@@ -112,12 +112,12 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for all basic builtins
 
 ### 2.6 Enhanced REPL
-- [ ] Integrate parser for query input
-- [ ] Support `[filename].` for consult
-- [ ] Support `listing.` to show all clauses
-- [ ] Support `halt.` to exit
-- [ ] Support `;` for next solution
-- [ ] Improve error messages with source location
+- [x] Integrate parser for query input
+- [x] Support `[filename].` for consult
+- [x] Support `listing.` to show all clauses
+- [x] Support `halt.` to exit
+- [x] Support `;` for next solution
+- [x] Improve error messages with source location
 
 ---
 

@@ -1,8 +1,8 @@
-// logic/repl.ki - Simple REPL for Logic Programming Engine
+// logic/repl.ki - Enhanced REPL for Logic Programming Engine
 //
 // This module provides an interactive Read-Eval-Print Loop for querying
-// the logic programming engine. Initially uses hardcoded term construction
-// for queries; full parsing will be added in Phase 2.
+// the logic programming engine. Uses the full parser for query input and
+// supports file loading via [filename]. syntax.
 
 module logic.repl
 
@@ -12,6 +12,10 @@ import logic.unify
 import logic.clause
 import logic.program
 import logic.resolve
+import logic.parser.parser
+import logic.parser.lexer
+import logic.loader
+import logic.printer
 
 // -----------------------------------------------------------------------------
 // Types
@@ -29,9 +33,11 @@ type ReplCommand =
     | QueryCmd(Goals, List[string])       // Query with goals and variable names
     | NextSolutionCmd                     // `;` - get next solution
     | ListingCmd                          // `listing.` - show all clauses
+    | ConsultCmd(string)                  // `[filename].` - load file
     | HaltCmd                             // `halt.` - exit REPL
     | HelpCmd                             // `help.` - show help
-    | UnknownCmd(string)                  // Unknown command
+    | ParseErrorCmd(string)               // Parse error with message
+    | EmptyCmd                            // Empty input
 
 // -----------------------------------------------------------------------------
 // REPL State
@@ -75,23 +81,28 @@ let clear_search_state: fn(ReplState) -> ReplState = fn(state: ReplState) -> Rep
 }
 
 // -----------------------------------------------------------------------------
-// Simple Query Parsing (Hardcoded)
+// Enhanced Query Parsing (Using Full Parser)
 // -----------------------------------------------------------------------------
 
-/// Parse a simple query from user input.
-/// For Phase 1, this uses pattern matching on known query formats.
-/// Returns UnknownCmd for unrecognized input.
+/// Parse user input into a REPL command.
+/// Uses the full parser for queries and supports special commands.
 ///
 /// Supported formats:
 /// - "halt." or "halt" -> HaltCmd
 /// - "listing." or "listing" -> ListingCmd
 /// - "help." or "help" -> HelpCmd
 /// - ";" -> NextSolutionCmd
-/// - Simple predicates (hardcoded patterns for testing)
-let parse_simple_query: fn(string) -> ReplCommand = fn(input: string) -> ReplCommand {
+/// - "[filename]." -> ConsultCmd
+/// - Any valid Prolog query -> QueryCmd
+let parse_repl_input: fn(string) -> ReplCommand = fn(input: string) -> ReplCommand {
     let trimmed: string = trim(input)
 
-    // Check for special commands
+    // Handle empty input
+    if string_length(trimmed) == 0 {
+        return EmptyCmd
+    }
+
+    // Check for special commands first
     if trimmed == "halt." or trimmed == "halt" {
         return HaltCmd
     }
@@ -105,106 +116,191 @@ let parse_simple_query: fn(string) -> ReplCommand = fn(input: string) -> ReplCom
         return NextSolutionCmd
     }
 
-    // Try to parse as a simple query
-    // For Phase 1, support a few hardcoded patterns for testing
-
-    // parent(X, Y) or parent(atom1, atom2)
-    match try_parse_binary_predicate(trimmed, "parent") {
-        Some((t1, t2, vars)) => {
-            let goal: Term = Compound("parent", Cons(t1, Cons(t2, Nil)))
-            return QueryCmd(Cons(goal, Nil), vars)
+    // Check for consult syntax: [filename]. or [filename]
+    match try_parse_consult(trimmed) {
+        Some(filename) => {
+            return ConsultCmd(filename)
         }
         None => { }
     }
 
-    // grandparent(X, Y) or grandparent(atom1, atom2)
-    match try_parse_binary_predicate(trimmed, "grandparent") {
-        Some((t1, t2, vars)) => {
-            let goal: Term = Compound("grandparent", Cons(t1, Cons(t2, Nil)))
-            return QueryCmd(Cons(goal, Nil), vars)
-        }
-        None => { }
-    }
+    // Try to parse as a query using the full parser
+    // Add trailing dot if missing
+    let query_input: string = ensure_trailing_dot(trimmed)
 
-    // ancestor(X, Y) or ancestor(atom1, atom2)
-    match try_parse_binary_predicate(trimmed, "ancestor") {
-        Some((t1, t2, vars)) => {
-            let goal: Term = Compound("ancestor", Cons(t1, Cons(t2, Nil)))
-            return QueryCmd(Cons(goal, Nil), vars)
+    // Parse the query
+    match parse_query_string(query_input) {
+        Ok(goals) => {
+            // Extract variable names from the goals
+            let vars: List[string] = extract_query_vars(goals)
+            return QueryCmd(goals, vars)
         }
-        None => { }
+        Err(err) => {
+            // Return parse error with source location
+            let error_msg: string = parse_error_to_string(err)
+            return ParseErrorCmd(error_msg)
+        }
     }
-
-    return UnknownCmd(trimmed)
 }
 
-/// Try to parse a binary predicate call: pred(arg1, arg2).
-/// Returns the two argument terms and list of variable names.
-let try_parse_binary_predicate: fn(string, string) -> Option[(Term, Term, List[string])] =
-    fn(input: string, pred_name: string) -> Option[(Term, Term, List[string])] {
-        // Check if input starts with predicate name and (
-        let prefix: string = pred_name + "("
-        if not starts_with(input, prefix) {
-            return None
-        }
+/// Try to parse a consult command: [filename]. or [filename]
+/// Returns the filename if successful, None otherwise.
+let try_parse_consult: fn(string) -> Option[string] = fn(input: string) -> Option[string] {
+    let len: i64 = string_length(input)
 
-        // Find the closing paren (ignoring nested parens for simplicity)
-        let after_prefix: string = substring_after(input, string_length(prefix))
-
-        // Remove trailing ). or ) if present
-        var content: string = after_prefix
-        if ends_with(content, ").") {
-            content = substring_before(content, string_length(content) - 2)
-        } else if ends_with(content, ")") {
-            content = substring_before(content, string_length(content) - 1)
-        } else {
-            return None
-        }
-
-        // Split on comma to get two arguments
-        match split_on_comma(content) {
-            Some((arg1_str, arg2_str)) => {
-                let arg1: string = trim(arg1_str)
-                let arg2: string = trim(arg2_str)
-
-                let (t1, vars1): (Term, List[string]) = parse_simple_term(arg1)
-                let (t2, vars2): (Term, List[string]) = parse_simple_term(arg2)
-
-                let all_vars: List[string] = concat_string_lists(vars1, vars2)
-                return Some((t1, t2, all_vars))
-            }
-            None => {
-                return None
-            }
-        }
+    // Must start with [
+    if len < 2 {
+        return None
+    }
+    if char_at(input, 0) != "[" {
+        return None
     }
 
-/// Parse a simple term (variable, atom, or number).
-/// Returns the term and a list of variable names found.
-let parse_simple_term: fn(string) -> (Term, List[string]) = fn(s: string) -> (Term, List[string]) {
-    let trimmed: string = trim(s)
-
-    if string_length(trimmed) == 0 {
-        return (Atom(""), Nil)
-    }
-
-    // Check if it's a variable (starts with uppercase or _)
-    let first_char: string = char_at(trimmed, 0)
-    if is_uppercase(first_char) or first_char == "_" {
-        return (Var(trimmed), Cons(trimmed, Nil))
-    }
-
-    // Check if it's a number
-    match try_parse_number(trimmed) {
-        Some(n) => {
-            return (Num(n), Nil)
+    // Find closing bracket
+    var end_bracket: i64 = -1
+    var i: i64 = 1
+    loop {
+        if i >= len {
+            break
         }
-        None => { }
+        if char_at(input, i) == "]" {
+            end_bracket = i
+            break
+        }
+        i = i + 1
     }
 
-    // Otherwise treat as atom
-    return (Atom(trimmed), Nil)
+    if end_bracket < 0 {
+        return None
+    }
+
+    // Get filename (between brackets)
+    let filename: string = substring(input, 1, end_bracket)
+
+    // Check what follows the closing bracket
+    let after_bracket: string = substring(input, end_bracket + 1, len)
+    let after_trimmed: string = trim(after_bracket)
+
+    // Allow ]. or . or nothing after the bracket
+    if after_trimmed == "" or after_trimmed == "." {
+        // Normalize the filename path
+        let normalized: string = normalize_path(filename)
+        return Some(normalized)
+    }
+
+    return None
 }
+
+/// Ensure input ends with a dot (for parser compatibility).
+let ensure_trailing_dot: fn(string) -> string = fn(input: string) -> string {
+    let len: i64 = string_length(input)
+    if len == 0 {
+        return "."
+    }
+    if char_at(input, len - 1) == "." {
+        return input
+    }
+    return input + "."
+}
+
+/// Extract variable names from a list of goals.
+/// Returns unique variable names in order of first appearance.
+let extract_query_vars: fn(Goals) -> List[string] = fn(goals: Goals) -> List[string] {
+    var all_vars: List[string] = Nil
+    var remaining: Goals = goals
+
+    // Collect vars from each goal
+    loop {
+        match remaining {
+            Nil => { break }
+            Cons(goal, rest) => {
+                let goal_vars: List[string] = extract_term_vars(goal)
+                all_vars = append_unique(all_vars, goal_vars)
+                remaining = rest
+            }
+        }
+    }
+
+    return all_vars
+}
+
+/// Extract variable names from a term.
+let extract_term_vars: fn(Term) -> List[string] = fn(t: Term) -> List[string] {
+    match t {
+        Var(name) => {
+            // Skip anonymous variables (starting with _)
+            if string_length(name) > 0 and char_at(name, 0) == "_" {
+                return Nil
+            }
+            return Cons(name, Nil)
+        }
+        Atom(_) => {
+            return Nil
+        }
+        Num(_) => {
+            return Nil
+        }
+        Compound(_, args) => {
+            return extract_args_vars(args)
+        }
+    }
+}
+
+/// Extract variables from a list of term arguments.
+let extract_args_vars: fn(List[Term]) -> List[string] = fn(args: List[Term]) -> List[string] {
+    match args {
+        Nil => { return Nil }
+        Cons(arg, rest) => {
+            let arg_vars: List[string] = extract_term_vars(arg)
+            let rest_vars: List[string] = extract_args_vars(rest)
+            return append_unique(arg_vars, rest_vars)
+        }
+    }
+}
+
+/// Append list2 to list1, keeping only unique strings.
+let append_unique: fn(List[string], List[string]) -> List[string] =
+    fn(list1: List[string], list2: List[string]) -> List[string] {
+        var result: List[string] = list1
+        var remaining: List[string] = list2
+
+        loop {
+            match remaining {
+                Nil => { break }
+                Cons(s, rest) => {
+                    if not string_list_contains(result, s) {
+                        result = append_string(result, s)
+                    }
+                    remaining = rest
+                }
+            }
+        }
+
+        return result
+    }
+
+/// Check if a string list contains a string.
+let string_list_contains: fn(List[string], string) -> bool =
+    fn(list: List[string], s: string) -> bool {
+        match list {
+            Nil => { return false }
+            Cons(h, t) => {
+                if h == s {
+                    return true
+                }
+                return string_list_contains(t, s)
+            }
+        }
+    }
+
+/// Append a string to the end of a list.
+let append_string: fn(List[string], string) -> List[string] =
+    fn(list: List[string], s: string) -> List[string] {
+        match list {
+            Nil => { return Cons(s, Nil) }
+            Cons(h, t) => { return Cons(h, append_string(t, s)) }
+        }
+    }
 
 // -----------------------------------------------------------------------------
 // Binding Display
@@ -355,25 +451,69 @@ effect fn handle_listing(state: ReplState) -> IO[void] {
         std.io.println("(no clauses)")
         return
     }
-    std.io.println(program_to_string(state.program))
+    // Use the printer module for proper formatting
+    let clauses: List[Clause] = state.program.clauses
+    print_clauses(clauses)
     return
+}
+
+/// Print clauses one per line.
+effect fn print_clauses(clauses: List[Clause]) -> IO[void] {
+    match clauses {
+        Nil => { return }
+        Cons(clause, rest) => {
+            std.io.println(clause_to_string(clause))
+            return print_clauses(rest)
+        }
+    }
+}
+
+/// Handle the consult command - load a file.
+effect fn handle_consult(state: ReplState, filename: string) -> IO[ReplState] {
+    std.io.println("% loading " + filename + "...")
+
+    let result: Result[Program, LoadError] = consult(filename, state.program)?
+    match result {
+        Ok(new_program) => {
+            let count: i64 = clause_count(new_program) - clause_count(state.program)
+            std.io.println("% " + filename + " loaded (" + int_to_string(count) + " clauses)")
+            return ReplState {
+                program: new_program,
+                search_state: None,
+                query_vars: Nil
+            }
+        }
+        Err(err) => {
+            std.io.println("Error: " + load_error_to_string(err))
+            return state
+        }
+    }
 }
 
 /// Show help message.
 effect fn show_help() -> IO[void] {
-    std.io.println("Kira Logic Programming Engine - Simple REPL")
+    std.io.println("Kira Logic Programming Engine - REPL")
     std.io.println("")
     std.io.println("Commands:")
-    std.io.println("  <query>.     - Execute a query (e.g., parent(tom, X).)")
-    std.io.println("  ;            - Get next solution")
-    std.io.println("  listing.     - Show all clauses in the program")
-    std.io.println("  help.        - Show this help message")
-    std.io.println("  halt.        - Exit the REPL")
+    std.io.println("  <query>.       - Execute a query (e.g., parent(tom, X).)")
+    std.io.println("  ;              - Get next solution")
+    std.io.println("  [filename].    - Load/consult a Prolog file")
+    std.io.println("  listing.       - Show all clauses in the program")
+    std.io.println("  help.          - Show this help message")
+    std.io.println("  halt.          - Exit the REPL")
     std.io.println("")
-    std.io.println("Supported queries (Phase 1):")
-    std.io.println("  parent(X, Y)      - Query parent relationship")
-    std.io.println("  grandparent(X, Y) - Query grandparent relationship")
-    std.io.println("  ancestor(X, Y)    - Query ancestor relationship")
+    std.io.println("Query syntax:")
+    std.io.println("  - Atoms: lowercase identifiers (tom, bob, parent)")
+    std.io.println("  - Variables: uppercase or _ (X, Y, _)")
+    std.io.println("  - Numbers: integers (42, -7)")
+    std.io.println("  - Compound terms: functor(arg1, arg2)")
+    std.io.println("  - Lists: [], [a, b, c], [H|T]")
+    std.io.println("  - Operators: X = Y, X \\= Y, X == Y, X \\== Y")
+    std.io.println("")
+    std.io.println("Examples:")
+    std.io.println("  ?- parent(tom, X).     % Query parent relationship")
+    std.io.println("  ?- [family].           % Load family.pl")
+    std.io.println("  ?- append([1,2], [3], X).  % List operations")
     std.io.println("")
     return
 }
@@ -390,8 +530,8 @@ pub effect fn repl_loop(state: ReplState) -> IO[void] {
     // Read input
     let input: string = std.io.read_line()
 
-    // Parse command
-    let cmd: ReplCommand = parse_simple_query(input)
+    // Parse command using the enhanced parser
+    let cmd: ReplCommand = parse_repl_input(input)
 
     // Handle command
     match cmd {
@@ -407,6 +547,10 @@ pub effect fn repl_loop(state: ReplState) -> IO[void] {
             handle_listing(state)
             return repl_loop(state)
         }
+        ConsultCmd(filename) => {
+            let new_state: ReplState = handle_consult(state, filename)
+            return repl_loop(new_state)
+        }
         NextSolutionCmd => {
             let new_state: ReplState = handle_next_solution(state)
             return repl_loop(new_state)
@@ -415,11 +559,12 @@ pub effect fn repl_loop(state: ReplState) -> IO[void] {
             let new_state: ReplState = handle_query(state, goals, vars)
             return repl_loop(new_state)
         }
-        UnknownCmd(s) => {
-            if string_length(s) > 0 {
-                std.io.println("Unknown command or query: " + s)
-                std.io.println("Type 'help.' for available commands.")
-            }
+        ParseErrorCmd(msg) => {
+            std.io.println("Parse error: " + msg)
+            return repl_loop(state)
+        }
+        EmptyCmd => {
+            // Just continue on empty input
             return repl_loop(state)
         }
     }
@@ -494,8 +639,9 @@ pub let family_database: fn() -> Program = fn() -> Program {
 
 /// Main entry point for the REPL.
 pub effect fn main() -> IO[void] {
-    std.io.println("Kira Logic Programming Engine v0.1")
+    std.io.println("Kira Logic Programming Engine v0.2")
     std.io.println("Type 'help.' for help, 'halt.' to exit.")
+    std.io.println("Use '[filename].' to load a Prolog file.")
     std.io.println("")
 
     // Load family database for testing
@@ -562,158 +708,6 @@ let char_at: fn(string, i64) -> string = fn(s: string, i: i64) -> string {
 let substring: fn(string, i64, i64) -> string = fn(s: string, start: i64, end: i64) -> string {
     return std.string.substring(s, start, end)
 }
-
-/// Get substring after position.
-let substring_after: fn(string, i64) -> string = fn(s: string, start: i64) -> string {
-    return std.string.substring(s, start, std.string.length(s))
-}
-
-/// Get substring before position.
-let substring_before: fn(string, i64) -> string = fn(s: string, end: i64) -> string {
-    return std.string.substring(s, 0, end)
-}
-
-/// Check if string starts with prefix.
-let starts_with: fn(string, string) -> bool = fn(s: string, prefix: string) -> bool {
-    let prefix_len: i64 = string_length(prefix)
-    let s_len: i64 = string_length(s)
-
-    if prefix_len > s_len {
-        return false
-    }
-
-    var i: i64 = 0
-    loop {
-        if i >= prefix_len {
-            return true
-        }
-        if char_at(s, i) != char_at(prefix, i) {
-            return false
-        }
-        i = i + 1
-    }
-}
-
-/// Check if string ends with suffix.
-let ends_with: fn(string, string) -> bool = fn(s: string, suffix: string) -> bool {
-    let suffix_len: i64 = string_length(suffix)
-    let s_len: i64 = string_length(s)
-
-    if suffix_len > s_len {
-        return false
-    }
-
-    var i: i64 = 0
-    loop {
-        if i >= suffix_len {
-            return true
-        }
-        if char_at(s, s_len - suffix_len + i) != char_at(suffix, i) {
-            return false
-        }
-        i = i + 1
-    }
-}
-
-/// Split string on first comma.
-let split_on_comma: fn(string) -> Option[(string, string)] = fn(s: string) -> Option[(string, string)] {
-    let len: i64 = string_length(s)
-    var i: i64 = 0
-    var paren_depth: i64 = 0
-
-    loop {
-        if i >= len {
-            return None
-        }
-        let c: string = char_at(s, i)
-        if c == "(" {
-            paren_depth = paren_depth + 1
-        } else if c == ")" {
-            paren_depth = paren_depth - 1
-        } else if c == "," and paren_depth == 0 {
-            let before: string = substring(s, 0, i)
-            let after: string = substring(s, i + 1, len)
-            return Some((before, after))
-        }
-        i = i + 1
-    }
-}
-
-/// Check if a character is uppercase.
-let is_uppercase: fn(string) -> bool = fn(c: string) -> bool {
-    return c == "A" or c == "B" or c == "C" or c == "D" or c == "E" or
-           c == "F" or c == "G" or c == "H" or c == "I" or c == "J" or
-           c == "K" or c == "L" or c == "M" or c == "N" or c == "O" or
-           c == "P" or c == "Q" or c == "R" or c == "S" or c == "T" or
-           c == "U" or c == "V" or c == "W" or c == "X" or c == "Y" or
-           c == "Z"
-}
-
-/// Try to parse a string as a number.
-let try_parse_number: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
-    let len: i64 = string_length(s)
-    if len == 0 {
-        return None
-    }
-
-    var i: i64 = 0
-    var is_negative: bool = false
-
-    // Check for leading minus
-    if char_at(s, 0) == "-" {
-        is_negative = true
-        i = 1
-        if len == 1 {
-            return None
-        }
-    }
-
-    var result: i64 = 0
-    loop {
-        if i >= len {
-            break
-        }
-        let c: string = char_at(s, i)
-        match char_to_digit(c) {
-            Some(d) => {
-                result = result * 10 + d
-            }
-            None => {
-                return None
-            }
-        }
-        i = i + 1
-    }
-
-    if is_negative {
-        return Some(-result)
-    }
-    return Some(result)
-}
-
-/// Convert digit character to number.
-let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
-    if c == "0" { return Some(0) }
-    if c == "1" { return Some(1) }
-    if c == "2" { return Some(2) }
-    if c == "3" { return Some(3) }
-    if c == "4" { return Some(4) }
-    if c == "5" { return Some(5) }
-    if c == "6" { return Some(6) }
-    if c == "7" { return Some(7) }
-    if c == "8" { return Some(8) }
-    if c == "9" { return Some(9) }
-    return None
-}
-
-/// Concatenate two lists of strings.
-let concat_string_lists: fn(List[string], List[string]) -> List[string] =
-    fn(l1: List[string], l2: List[string]) -> List[string] {
-        match l1 {
-            Nil => { return l2 }
-            Cons(h, t) => { return Cons(h, concat_string_lists(t, l2)) }
-        }
-    }
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
