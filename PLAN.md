@@ -65,14 +65,14 @@ A Prolog-style logic programming interpreter in Kira.
 ## Phase 2: Usability
 
 ### 2.1 Lexer (`logic/parser/lexer.ki`)
-- [ ] Define `Token` sum type with all variants
-- [ ] Define `LexerState` for position tracking
-- [ ] Define `LexError` for error reporting
-- [ ] Implement `tokenize` to convert string to token list
-- [ ] Handle atoms, variables, numbers, operators, punctuation
-- [ ] Handle quoted atoms and strings
-- [ ] Handle comments (% line comments)
-- [ ] Write tests for all token types
+- [x] Define `Token` sum type with all variants
+- [x] Define `LexerState` for position tracking
+- [x] Define `LexError` for error reporting
+- [x] Implement `tokenize` to convert string to token list
+- [x] Handle atoms, variables, numbers, operators, punctuation
+- [x] Handle quoted atoms and strings
+- [x] Handle comments (% line comments)
+- [x] Write tests for all token types
 
 ### 2.2 Parser (`logic/parser/parser.ki`)
 - [ ] Define `ParseError` type

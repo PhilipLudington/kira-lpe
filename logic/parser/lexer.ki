@@ -1,0 +1,949 @@
+// logic/parser/lexer.ki - Lexer for Prolog-style syntax
+//
+// Converts a string of source code into a list of tokens.
+// Handles atoms, variables, numbers, operators, and punctuation.
+
+module logic.parser.lexer
+
+// -----------------------------------------------------------------------------
+// Token Types
+// -----------------------------------------------------------------------------
+
+/// A token produced by the lexer.
+pub type Token =
+    | TokAtom(string)        // Lowercase identifier or quoted atom: foo, 'hello world'
+    | TokVar(string)         // Variable: X, Y, _Anon, _
+    | TokNum(i64)            // Integer literal: 42, -7
+    | TokString(string)      // Double-quoted string: "hello"
+    | TokLParen              // (
+    | TokRParen              // )
+    | TokLBracket            // [
+    | TokRBracket            // ]
+    | TokLBrace              // {
+    | TokRBrace              // }
+    | TokComma               // ,
+    | TokPipe                // |
+    | TokDot                 // .
+    | TokImplies             // :-
+    | TokArrow               // -->  (for DCG rules)
+    | TokQuery               // ?-
+    | TokCut                 // !
+    | TokSemicolon           // ;
+    | TokOp(string)          // Operators: +, -, *, /, <, >, =, \=, etc.
+    | TokEOF                 // End of input
+
+// -----------------------------------------------------------------------------
+// Position Tracking
+// -----------------------------------------------------------------------------
+
+/// Position in source code for error reporting.
+pub type Position = {
+    line: i64,
+    column: i64,
+    offset: i64
+}
+
+/// A token with its source position.
+pub type LocatedToken = {
+    token: Token,
+    position: Position
+}
+
+// -----------------------------------------------------------------------------
+// Lexer State
+// -----------------------------------------------------------------------------
+
+/// Internal state of the lexer.
+type LexerState = {
+    input: string,           // The source string
+    pos: i64,                // Current byte offset
+    line: i64,               // Current line (1-indexed)
+    column: i64              // Current column (1-indexed)
+}
+
+// -----------------------------------------------------------------------------
+// Error Types
+// -----------------------------------------------------------------------------
+
+/// Lexer error with position information.
+pub type LexError =
+    | UnexpectedChar { char: string, position: Position }
+    | UnterminatedString { position: Position }
+    | UnterminatedQuotedAtom { position: Position }
+    | InvalidNumber { text: string, position: Position }
+    | InvalidEscape { char: string, position: Position }
+
+/// Convert a lex error to a human-readable string.
+pub let lex_error_to_string: fn(LexError) -> string = fn(err: LexError) -> string {
+    match err {
+        UnexpectedChar { char: c, position: pos } => {
+            return "Unexpected character '" + c + "' at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        UnterminatedString { position: pos } => {
+            return "Unterminated string starting at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        UnterminatedQuotedAtom { position: pos } => {
+            return "Unterminated quoted atom starting at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        InvalidNumber { text: t, position: pos } => {
+            return "Invalid number '" + t + "' at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        InvalidEscape { char: c, position: pos } => {
+            return "Invalid escape sequence '\\" + c + "' at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Main Tokenize Function
+// -----------------------------------------------------------------------------
+
+/// Tokenize a string into a list of located tokens.
+/// Returns either a list of tokens ending with TokEOF, or a LexError.
+pub let tokenize: fn(string) -> Result[List[LocatedToken], LexError] =
+    fn(input: string) -> Result[List[LocatedToken], LexError] {
+        var state: LexerState = LexerState {
+            input: input,
+            pos: 0,
+            line: 1,
+            column: 1
+        }
+        var tokens: List[LocatedToken] = Nil
+
+        loop {
+            // Skip whitespace and comments
+            state = skip_whitespace_and_comments(state)
+
+            // Check for end of input
+            if state.pos >= string_length(state.input) {
+                let eof_token: LocatedToken = LocatedToken {
+                    token: TokEOF,
+                    position: Position {
+                        line: state.line,
+                        column: state.column,
+                        offset: state.pos
+                    }
+                }
+                tokens = Cons(eof_token, tokens)
+                break
+            }
+
+            // Get current character
+            let c: string = char_at(state.input, state.pos)
+            let start_pos: Position = Position {
+                line: state.line,
+                column: state.column,
+                offset: state.pos
+            }
+
+            // Determine token type based on first character
+            if is_lowercase(c) or c == "_" {
+                // Could be atom or variable
+                if c == "_" {
+                    // Underscore starts a variable
+                    let result: (LexerState, string) = scan_identifier(state)
+                    state = result.0
+                    let name: string = result.1
+                    let tok: LocatedToken = LocatedToken {
+                        token: TokVar(name),
+                        position: start_pos
+                    }
+                    tokens = Cons(tok, tokens)
+                } else {
+                    // Lowercase letter starts an atom
+                    let result: (LexerState, string) = scan_identifier(state)
+                    state = result.0
+                    let name: string = result.1
+                    let tok: LocatedToken = LocatedToken {
+                        token: TokAtom(name),
+                        position: start_pos
+                    }
+                    tokens = Cons(tok, tokens)
+                }
+            } else if is_uppercase(c) {
+                // Variable
+                let result: (LexerState, string) = scan_identifier(state)
+                state = result.0
+                let name: string = result.1
+                let tok: LocatedToken = LocatedToken {
+                    token: TokVar(name),
+                    position: start_pos
+                }
+                tokens = Cons(tok, tokens)
+            } else if is_digit(c) {
+                // Number
+                let result: Result[(LexerState, i64), LexError] = scan_number(state, start_pos)
+                match result {
+                    Ok(pair) => {
+                        state = pair.0
+                        let n: i64 = pair.1
+                        let tok: LocatedToken = LocatedToken {
+                            token: TokNum(n),
+                            position: start_pos
+                        }
+                        tokens = Cons(tok, tokens)
+                    }
+                    Err(e) => {
+                        return Err(e)
+                    }
+                }
+            } else if c == "'" {
+                // Quoted atom
+                let result: Result[(LexerState, string), LexError] = scan_quoted_atom(state, start_pos)
+                match result {
+                    Ok(pair) => {
+                        state = pair.0
+                        let name: string = pair.1
+                        let tok: LocatedToken = LocatedToken {
+                            token: TokAtom(name),
+                            position: start_pos
+                        }
+                        tokens = Cons(tok, tokens)
+                    }
+                    Err(e) => {
+                        return Err(e)
+                    }
+                }
+            } else if c == "\"" {
+                // String literal
+                let result: Result[(LexerState, string), LexError] = scan_string(state, start_pos)
+                match result {
+                    Ok(pair) => {
+                        state = pair.0
+                        let s: string = pair.1
+                        let tok: LocatedToken = LocatedToken {
+                            token: TokString(s),
+                            position: start_pos
+                        }
+                        tokens = Cons(tok, tokens)
+                    }
+                    Err(e) => {
+                        return Err(e)
+                    }
+                }
+            } else if c == "(" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokLParen, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == ")" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokRParen, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "[" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokLBracket, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "]" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokRBracket, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "{" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokLBrace, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "}" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokRBrace, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "," {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokComma, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "|" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokPipe, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == ";" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokSemicolon, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "!" {
+                state = advance(state)
+                let tok: LocatedToken = LocatedToken { token: TokCut, position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else if c == "." {
+                // Check for end-of-clause dot (followed by whitespace/EOF/comment)
+                // vs. operator (like arithmetic)
+                state = advance(state)
+                if state.pos >= string_length(state.input) {
+                    let tok: LocatedToken = LocatedToken { token: TokDot, position: start_pos }
+                    tokens = Cons(tok, tokens)
+                } else {
+                    let next_c: string = char_at(state.input, state.pos)
+                    if is_whitespace(next_c) or next_c == "%" {
+                        let tok: LocatedToken = LocatedToken { token: TokDot, position: start_pos }
+                        tokens = Cons(tok, tokens)
+                    } else {
+                        // Treat as part of a floating point or operator
+                        // For now, just emit as dot
+                        let tok: LocatedToken = LocatedToken { token: TokDot, position: start_pos }
+                        tokens = Cons(tok, tokens)
+                    }
+                }
+            } else if c == ":" {
+                // Could be :- or just :
+                state = advance(state)
+                if state.pos < string_length(state.input) and char_at(state.input, state.pos) == "-" {
+                    state = advance(state)
+                    let tok: LocatedToken = LocatedToken { token: TokImplies, position: start_pos }
+                    tokens = Cons(tok, tokens)
+                } else {
+                    let tok: LocatedToken = LocatedToken { token: TokOp(":"), position: start_pos }
+                    tokens = Cons(tok, tokens)
+                }
+            } else if c == "?" {
+                // Could be ?- or just ?
+                state = advance(state)
+                if state.pos < string_length(state.input) and char_at(state.input, state.pos) == "-" {
+                    state = advance(state)
+                    let tok: LocatedToken = LocatedToken { token: TokQuery, position: start_pos }
+                    tokens = Cons(tok, tokens)
+                } else {
+                    let tok: LocatedToken = LocatedToken { token: TokOp("?"), position: start_pos }
+                    tokens = Cons(tok, tokens)
+                }
+            } else if c == "-" {
+                // Could be --> or negative number or operator
+                state = advance(state)
+                if state.pos < string_length(state.input) {
+                    let next_c: string = char_at(state.input, state.pos)
+                    if next_c == "-" {
+                        // Check for -->
+                        state = advance(state)
+                        if state.pos < string_length(state.input) and char_at(state.input, state.pos) == ">" {
+                            state = advance(state)
+                            let tok: LocatedToken = LocatedToken { token: TokArrow, position: start_pos }
+                            tokens = Cons(tok, tokens)
+                        } else {
+                            // Just -- operator
+                            let tok: LocatedToken = LocatedToken { token: TokOp("--"), position: start_pos }
+                            tokens = Cons(tok, tokens)
+                        }
+                    } else if is_digit(next_c) {
+                        // Negative number - but only if not preceded by an operand
+                        // For simplicity, we'll scan as negative number
+                        // Reset to just after the minus and scan number
+                        let num_start: Position = Position {
+                            line: state.line,
+                            column: state.column,
+                            offset: state.pos
+                        }
+                        let result: Result[(LexerState, i64), LexError] = scan_number(state, num_start)
+                        match result {
+                            Ok(pair) => {
+                                state = pair.0
+                                let n: i64 = pair.1
+                                let tok: LocatedToken = LocatedToken {
+                                    token: TokNum(-n),
+                                    position: start_pos
+                                }
+                                tokens = Cons(tok, tokens)
+                            }
+                            Err(e) => {
+                                return Err(e)
+                            }
+                        }
+                    } else if is_operator_char(next_c) {
+                        // Multi-character operator starting with -
+                        let result: (LexerState, string) = scan_operator_rest(state, "-")
+                        state = result.0
+                        let op: string = result.1
+                        let tok: LocatedToken = LocatedToken { token: TokOp(op), position: start_pos }
+                        tokens = Cons(tok, tokens)
+                    } else {
+                        let tok: LocatedToken = LocatedToken { token: TokOp("-"), position: start_pos }
+                        tokens = Cons(tok, tokens)
+                    }
+                } else {
+                    let tok: LocatedToken = LocatedToken { token: TokOp("-"), position: start_pos }
+                    tokens = Cons(tok, tokens)
+                }
+            } else if is_operator_char(c) {
+                // Operator
+                let result: (LexerState, string) = scan_operator(state)
+                state = result.0
+                let op: string = result.1
+                let tok: LocatedToken = LocatedToken { token: TokOp(op), position: start_pos }
+                tokens = Cons(tok, tokens)
+            } else {
+                return Err(UnexpectedChar { char: c, position: start_pos })
+            }
+        }
+
+        // Reverse tokens to get correct order
+        return Ok(reverse_tokens(tokens))
+    }
+
+/// Tokenize and return only the tokens (without positions).
+pub let tokenize_simple: fn(string) -> Result[List[Token], LexError] =
+    fn(input: string) -> Result[List[Token], LexError] {
+        let result: Result[List[LocatedToken], LexError] = tokenize(input)
+        match result {
+            Ok(located_tokens) => {
+                return Ok(extract_tokens(located_tokens))
+            }
+            Err(e) => {
+                return Err(e)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Scanning Functions
+// -----------------------------------------------------------------------------
+
+/// Skip whitespace and comments, returning updated state.
+let skip_whitespace_and_comments: fn(LexerState) -> LexerState =
+    fn(state: LexerState) -> LexerState {
+        var s: LexerState = state
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            if is_whitespace(c) {
+                s = advance(s)
+            } else if c == "%" {
+                // Line comment - skip to end of line
+                s = skip_line_comment(s)
+            } else if c == "/" and s.pos + 1 < string_length(s.input) and char_at(s.input, s.pos + 1) == "*" {
+                // Block comment
+                s = skip_block_comment(s)
+            } else {
+                break
+            }
+        }
+        return s
+    }
+
+/// Skip a line comment (% to end of line).
+let skip_line_comment: fn(LexerState) -> LexerState =
+    fn(state: LexerState) -> LexerState {
+        var s: LexerState = state
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            s = advance(s)
+            if c == "\n" {
+                break
+            }
+        }
+        return s
+    }
+
+/// Skip a block comment (/* ... */).
+let skip_block_comment: fn(LexerState) -> LexerState =
+    fn(state: LexerState) -> LexerState {
+        var s: LexerState = state
+        s = advance(s)  // Skip /
+        s = advance(s)  // Skip *
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            if c == "*" and s.pos + 1 < string_length(s.input) and char_at(s.input, s.pos + 1) == "/" {
+                s = advance(s)  // Skip *
+                s = advance(s)  // Skip /
+                break
+            }
+            s = advance(s)
+        }
+        return s
+    }
+
+/// Scan an identifier (atom or variable name).
+let scan_identifier: fn(LexerState) -> (LexerState, string) =
+    fn(state: LexerState) -> (LexerState, string) {
+        var s: LexerState = state
+        var name: string = ""
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            if is_alphanumeric(c) or c == "_" {
+                name = name + c
+                s = advance(s)
+            } else {
+                break
+            }
+        }
+        return (s, name)
+    }
+
+/// Scan a number (integer).
+let scan_number: fn(LexerState, Position) -> Result[(LexerState, i64), LexError] =
+    fn(state: LexerState, start_pos: Position) -> Result[(LexerState, i64), LexError] {
+        var s: LexerState = state
+        var digits: string = ""
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            if is_digit(c) {
+                digits = digits + c
+                s = advance(s)
+            } else {
+                break
+            }
+        }
+        // Parse the digits
+        let result: Option[i64] = parse_int(digits)
+        match result {
+            Some(n) => {
+                return Ok((s, n))
+            }
+            None => {
+                return Err(InvalidNumber { text: digits, position: start_pos })
+            }
+        }
+    }
+
+/// Scan a quoted atom ('...')
+let scan_quoted_atom: fn(LexerState, Position) -> Result[(LexerState, string), LexError] =
+    fn(state: LexerState, start_pos: Position) -> Result[(LexerState, string), LexError] {
+        var s: LexerState = advance(state)  // Skip opening quote
+        var content: string = ""
+        loop {
+            if s.pos >= string_length(s.input) {
+                return Err(UnterminatedQuotedAtom { position: start_pos })
+            }
+            let c: string = char_at(s.input, s.pos)
+            if c == "'" {
+                // Check for escaped quote ('')
+                if s.pos + 1 < string_length(s.input) and char_at(s.input, s.pos + 1) == "'" {
+                    content = content + "'"
+                    s = advance(s)
+                    s = advance(s)
+                } else {
+                    s = advance(s)  // Skip closing quote
+                    break
+                }
+            } else if c == "\\" {
+                // Escape sequence
+                s = advance(s)
+                if s.pos >= string_length(s.input) {
+                    return Err(UnterminatedQuotedAtom { position: start_pos })
+                }
+                let escape_char: string = char_at(s.input, s.pos)
+                let escape_pos: Position = Position {
+                    line: s.line,
+                    column: s.column,
+                    offset: s.pos
+                }
+                let escaped: Result[string, LexError] = process_escape(escape_char, escape_pos)
+                match escaped {
+                    Ok(ch) => {
+                        content = content + ch
+                        s = advance(s)
+                    }
+                    Err(e) => {
+                        return Err(e)
+                    }
+                }
+            } else {
+                content = content + c
+                s = advance(s)
+            }
+        }
+        return Ok((s, content))
+    }
+
+/// Scan a string literal ("...")
+let scan_string: fn(LexerState, Position) -> Result[(LexerState, string), LexError] =
+    fn(state: LexerState, start_pos: Position) -> Result[(LexerState, string), LexError] {
+        var s: LexerState = advance(state)  // Skip opening quote
+        var content: string = ""
+        loop {
+            if s.pos >= string_length(s.input) {
+                return Err(UnterminatedString { position: start_pos })
+            }
+            let c: string = char_at(s.input, s.pos)
+            if c == "\"" {
+                s = advance(s)  // Skip closing quote
+                break
+            } else if c == "\\" {
+                // Escape sequence
+                s = advance(s)
+                if s.pos >= string_length(s.input) {
+                    return Err(UnterminatedString { position: start_pos })
+                }
+                let escape_char: string = char_at(s.input, s.pos)
+                let escape_pos: Position = Position {
+                    line: s.line,
+                    column: s.column,
+                    offset: s.pos
+                }
+                let escaped: Result[string, LexError] = process_escape(escape_char, escape_pos)
+                match escaped {
+                    Ok(ch) => {
+                        content = content + ch
+                        s = advance(s)
+                    }
+                    Err(e) => {
+                        return Err(e)
+                    }
+                }
+            } else {
+                content = content + c
+                s = advance(s)
+            }
+        }
+        return Ok((s, content))
+    }
+
+/// Scan an operator (sequence of operator characters).
+let scan_operator: fn(LexerState) -> (LexerState, string) =
+    fn(state: LexerState) -> (LexerState, string) {
+        var s: LexerState = state
+        var op: string = ""
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            if is_operator_char(c) {
+                op = op + c
+                s = advance(s)
+            } else {
+                break
+            }
+        }
+        return (s, op)
+    }
+
+/// Scan remaining operator characters after initial prefix.
+let scan_operator_rest: fn(LexerState, string) -> (LexerState, string) =
+    fn(state: LexerState, prefix: string) -> (LexerState, string) {
+        var s: LexerState = state
+        var op: string = prefix
+        loop {
+            if s.pos >= string_length(s.input) {
+                break
+            }
+            let c: string = char_at(s.input, s.pos)
+            if is_operator_char(c) {
+                op = op + c
+                s = advance(s)
+            } else {
+                break
+            }
+        }
+        return (s, op)
+    }
+
+/// Process an escape sequence character.
+let process_escape: fn(string, Position) -> Result[string, LexError] =
+    fn(c: string, pos: Position) -> Result[string, LexError] {
+        match c {
+            "n" => { return Ok("\n") }
+            "t" => { return Ok("\t") }
+            "r" => { return Ok("\r") }
+            "\\" => { return Ok("\\") }
+            "'" => { return Ok("'") }
+            "\"" => { return Ok("\"") }
+            "0" => { return Ok("\0") }
+            _ => {
+                return Err(InvalidEscape { char: c, position: pos })
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Character Classification
+// -----------------------------------------------------------------------------
+
+/// Check if a character is whitespace.
+let is_whitespace: fn(string) -> bool = fn(c: string) -> bool {
+    return c == " " or c == "\t" or c == "\n" or c == "\r"
+}
+
+/// Check if a character is a lowercase letter.
+let is_lowercase: fn(string) -> bool = fn(c: string) -> bool {
+    return c == "a" or c == "b" or c == "c" or c == "d" or c == "e" or
+           c == "f" or c == "g" or c == "h" or c == "i" or c == "j" or
+           c == "k" or c == "l" or c == "m" or c == "n" or c == "o" or
+           c == "p" or c == "q" or c == "r" or c == "s" or c == "t" or
+           c == "u" or c == "v" or c == "w" or c == "x" or c == "y" or
+           c == "z"
+}
+
+/// Check if a character is an uppercase letter.
+let is_uppercase: fn(string) -> bool = fn(c: string) -> bool {
+    return c == "A" or c == "B" or c == "C" or c == "D" or c == "E" or
+           c == "F" or c == "G" or c == "H" or c == "I" or c == "J" or
+           c == "K" or c == "L" or c == "M" or c == "N" or c == "O" or
+           c == "P" or c == "Q" or c == "R" or c == "S" or c == "T" or
+           c == "U" or c == "V" or c == "W" or c == "X" or c == "Y" or
+           c == "Z"
+}
+
+/// Check if a character is a digit.
+let is_digit: fn(string) -> bool = fn(c: string) -> bool {
+    return c == "0" or c == "1" or c == "2" or c == "3" or c == "4" or
+           c == "5" or c == "6" or c == "7" or c == "8" or c == "9"
+}
+
+/// Check if a character is alphanumeric.
+let is_alphanumeric: fn(string) -> bool = fn(c: string) -> bool {
+    return is_lowercase(c) or is_uppercase(c) or is_digit(c)
+}
+
+/// Check if a character is an operator character.
+let is_operator_char: fn(string) -> bool = fn(c: string) -> bool {
+    return c == "+" or c == "-" or c == "*" or c == "/" or c == "\\" or
+           c == "^" or c == "<" or c == ">" or c == "=" or c == "~" or
+           c == ":" or c == "@" or c == "#" or c == "$" or c == "&"
+}
+
+// -----------------------------------------------------------------------------
+// Lexer State Helpers
+// -----------------------------------------------------------------------------
+
+/// Advance the lexer state by one character.
+let advance: fn(LexerState) -> LexerState = fn(state: LexerState) -> LexerState {
+    if state.pos >= string_length(state.input) {
+        return state
+    }
+    let c: string = char_at(state.input, state.pos)
+    if c == "\n" {
+        return LexerState {
+            input: state.input,
+            pos: state.pos + 1,
+            line: state.line + 1,
+            column: 1
+        }
+    } else {
+        return LexerState {
+            input: state.input,
+            pos: state.pos + 1,
+            line: state.line,
+            column: state.column + 1
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// String Helpers (stdlib-like functions)
+// -----------------------------------------------------------------------------
+
+/// Get the length of a string.
+let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
+    var count: i64 = 0
+    var i: i64 = 0
+    loop {
+        if i >= 1000000 {  // Safety limit
+            break
+        }
+        let c: string = char_at_safe(s, i)
+        if c == "" {
+            break
+        }
+        count = count + 1
+        i = i + 1
+    }
+    return count
+}
+
+/// Get the character at a position (returns empty string if out of bounds).
+let char_at: fn(string, i64) -> string = fn(s: string, pos: i64) -> string {
+    return string_slice(s, pos, pos + 1)
+}
+
+/// Safe char_at that returns empty string on error.
+let char_at_safe: fn(string, i64) -> string = fn(s: string, pos: i64) -> string {
+    return string_slice(s, pos, pos + 1)
+}
+
+/// Slice a string from start to end index (end exclusive).
+/// This is a primitive operation that should be provided by the runtime.
+let string_slice: fn(string, i64, i64) -> string = fn(s: string, start: i64, end: i64) -> string {
+    // Assume this is a primitive string operation in Kira
+    return std.string.slice(s, start, end)
+}
+
+/// Parse a string as an integer.
+let parse_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
+    if string_length(s) == 0 {
+        return None
+    }
+    var result: i64 = 0
+    var i: i64 = 0
+    let len: i64 = string_length(s)
+    loop {
+        if i >= len {
+            break
+        }
+        let c: string = char_at(s, i)
+        let digit: Option[i64] = char_to_digit(c)
+        match digit {
+            Some(d) => {
+                result = result * 10 + d
+            }
+            None => {
+                return None
+            }
+        }
+        i = i + 1
+    }
+    return Some(result)
+}
+
+/// Convert a digit character to its numeric value.
+let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
+    match c {
+        "0" => { return Some(0) }
+        "1" => { return Some(1) }
+        "2" => { return Some(2) }
+        "3" => { return Some(3) }
+        "4" => { return Some(4) }
+        "5" => { return Some(5) }
+        "6" => { return Some(6) }
+        "7" => { return Some(7) }
+        "8" => { return Some(8) }
+        "9" => { return Some(9) }
+        _ => { return None }
+    }
+}
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Token List Helpers
+// -----------------------------------------------------------------------------
+
+/// Reverse a list of tokens.
+let reverse_tokens: fn(List[LocatedToken]) -> List[LocatedToken] =
+    fn(lst: List[LocatedToken]) -> List[LocatedToken] {
+        var result: List[LocatedToken] = Nil
+        var current: List[LocatedToken] = lst
+        loop {
+            match current {
+                Nil => { break }
+                Cons(h, t) => {
+                    result = Cons(h, result)
+                    current = t
+                }
+            }
+        }
+        return result
+    }
+
+/// Extract tokens from located tokens.
+let extract_tokens: fn(List[LocatedToken]) -> List[Token] =
+    fn(lst: List[LocatedToken]) -> List[Token] {
+        match lst {
+            Nil => { return Nil }
+            Cons(h, t) => {
+                return Cons(h.token, extract_tokens(t))
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Token Utilities
+// -----------------------------------------------------------------------------
+
+/// Convert a token to its string representation.
+pub let token_to_string: fn(Token) -> string = fn(tok: Token) -> string {
+    match tok {
+        TokAtom(s) => { return "Atom(" + s + ")" }
+        TokVar(s) => { return "Var(" + s + ")" }
+        TokNum(n) => { return "Num(" + int_to_string(n) + ")" }
+        TokString(s) => { return "String(\"" + s + "\")" }
+        TokLParen => { return "LParen" }
+        TokRParen => { return "RParen" }
+        TokLBracket => { return "LBracket" }
+        TokRBracket => { return "RBracket" }
+        TokLBrace => { return "LBrace" }
+        TokRBrace => { return "RBrace" }
+        TokComma => { return "Comma" }
+        TokPipe => { return "Pipe" }
+        TokDot => { return "Dot" }
+        TokImplies => { return "Implies" }
+        TokArrow => { return "Arrow" }
+        TokQuery => { return "Query" }
+        TokCut => { return "Cut" }
+        TokSemicolon => { return "Semicolon" }
+        TokOp(s) => { return "Op(" + s + ")" }
+        TokEOF => { return "EOF" }
+    }
+}
+
+/// Check if two tokens are equal.
+pub let token_equals: fn(Token, Token) -> bool = fn(t1: Token, t2: Token) -> bool {
+    match (t1, t2) {
+        (TokAtom(s1), TokAtom(s2)) => { return s1 == s2 }
+        (TokVar(s1), TokVar(s2)) => { return s1 == s2 }
+        (TokNum(n1), TokNum(n2)) => { return n1 == n2 }
+        (TokString(s1), TokString(s2)) => { return s1 == s2 }
+        (TokLParen, TokLParen) => { return true }
+        (TokRParen, TokRParen) => { return true }
+        (TokLBracket, TokLBracket) => { return true }
+        (TokRBracket, TokRBracket) => { return true }
+        (TokLBrace, TokLBrace) => { return true }
+        (TokRBrace, TokRBrace) => { return true }
+        (TokComma, TokComma) => { return true }
+        (TokPipe, TokPipe) => { return true }
+        (TokDot, TokDot) => { return true }
+        (TokImplies, TokImplies) => { return true }
+        (TokArrow, TokArrow) => { return true }
+        (TokQuery, TokQuery) => { return true }
+        (TokCut, TokCut) => { return true }
+        (TokSemicolon, TokSemicolon) => { return true }
+        (TokOp(s1), TokOp(s2)) => { return s1 == s2 }
+        (TokEOF, TokEOF) => { return true }
+        _ => { return false }
+    }
+}

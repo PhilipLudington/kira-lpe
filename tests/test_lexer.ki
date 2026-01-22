@@ -1,0 +1,616 @@
+// tests/test_lexer.ki - Tests for Lexer
+//
+// Tests cover: atoms, variables, numbers, operators, punctuation,
+// quoted atoms, strings, comments, and error handling.
+
+module tests.test_lexer
+
+import logic.parser.lexer
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Check if tokenization succeeded and returned expected tokens.
+let check_tokens: fn(string, List[Token]) -> bool =
+    fn(input: string, expected: List[Token]) -> bool {
+        let result: Result[List[Token], LexError] = tokenize_simple(input)
+        match result {
+            Ok(tokens) => {
+                return token_lists_equal(tokens, expected)
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check if tokenization failed with an error.
+let check_error: fn(string) -> bool =
+    fn(input: string) -> bool {
+        let result: Result[List[Token], LexError] = tokenize_simple(input)
+        match result {
+            Ok(_) => { return false }
+            Err(_) => { return true }
+        }
+    }
+
+/// Compare two token lists for equality.
+let token_lists_equal: fn(List[Token], List[Token]) -> bool =
+    fn(ts1: List[Token], ts2: List[Token]) -> bool {
+        match (ts1, ts2) {
+            (Nil, Nil) => { return true }
+            (Cons(h1, t1), Cons(h2, t2)) => {
+                if not token_equals(h1, h2) {
+                    return false
+                }
+                return token_lists_equal(t1, t2)
+            }
+            _ => { return false }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Test: Atoms
+// -----------------------------------------------------------------------------
+
+let test_simple_atom: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokEOF, Nil))
+    assert(check_tokens("foo", expected), "Should tokenize simple atom")
+    return
+}
+
+let test_atom_with_underscore: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo_bar"), Cons(TokEOF, Nil))
+    assert(check_tokens("foo_bar", expected), "Should tokenize atom with underscore")
+    return
+}
+
+let test_atom_with_digits: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo123"), Cons(TokEOF, Nil))
+    assert(check_tokens("foo123", expected), "Should tokenize atom with digits")
+    return
+}
+
+let test_multiple_atoms: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokAtom("bar"), Cons(TokAtom("baz"), Cons(TokEOF, Nil))))
+    assert(check_tokens("foo bar baz", expected), "Should tokenize multiple atoms")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Variables
+// -----------------------------------------------------------------------------
+
+let test_simple_variable: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("X"), Cons(TokEOF, Nil))
+    assert(check_tokens("X", expected), "Should tokenize simple variable")
+    return
+}
+
+let test_variable_with_lowercase: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("Foo"), Cons(TokEOF, Nil))
+    assert(check_tokens("Foo", expected), "Should tokenize variable starting uppercase")
+    return
+}
+
+let test_underscore_variable: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("_"), Cons(TokEOF, Nil))
+    assert(check_tokens("_", expected), "Should tokenize anonymous variable")
+    return
+}
+
+let test_named_underscore_variable: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("_Temp"), Cons(TokEOF, Nil))
+    assert(check_tokens("_Temp", expected), "Should tokenize named underscore variable")
+    return
+}
+
+let test_variable_with_digits: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("X1"), Cons(TokEOF, Nil))
+    assert(check_tokens("X1", expected), "Should tokenize variable with digits")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Numbers
+// -----------------------------------------------------------------------------
+
+let test_single_digit: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokNum(0), Cons(TokEOF, Nil))
+    assert(check_tokens("0", expected), "Should tokenize zero")
+    return
+}
+
+let test_positive_number: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokNum(42), Cons(TokEOF, Nil))
+    assert(check_tokens("42", expected), "Should tokenize positive number")
+    return
+}
+
+let test_negative_number: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokNum(-7), Cons(TokEOF, Nil))
+    assert(check_tokens("-7", expected), "Should tokenize negative number")
+    return
+}
+
+let test_large_number: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokNum(1234567890), Cons(TokEOF, Nil))
+    assert(check_tokens("1234567890", expected), "Should tokenize large number")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Punctuation
+// -----------------------------------------------------------------------------
+
+let test_lparen: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokLParen, Cons(TokEOF, Nil))
+    assert(check_tokens("(", expected), "Should tokenize left paren")
+    return
+}
+
+let test_rparen: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokRParen, Cons(TokEOF, Nil))
+    assert(check_tokens(")", expected), "Should tokenize right paren")
+    return
+}
+
+let test_lbracket: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokLBracket, Cons(TokEOF, Nil))
+    assert(check_tokens("[", expected), "Should tokenize left bracket")
+    return
+}
+
+let test_rbracket: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokRBracket, Cons(TokEOF, Nil))
+    assert(check_tokens("]", expected), "Should tokenize right bracket")
+    return
+}
+
+let test_lbrace: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokLBrace, Cons(TokEOF, Nil))
+    assert(check_tokens("{", expected), "Should tokenize left brace")
+    return
+}
+
+let test_rbrace: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokRBrace, Cons(TokEOF, Nil))
+    assert(check_tokens("}", expected), "Should tokenize right brace")
+    return
+}
+
+let test_comma: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokComma, Cons(TokEOF, Nil))
+    assert(check_tokens(",", expected), "Should tokenize comma")
+    return
+}
+
+let test_pipe: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokPipe, Cons(TokEOF, Nil))
+    assert(check_tokens("|", expected), "Should tokenize pipe")
+    return
+}
+
+let test_dot: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokDot, Cons(TokEOF, Nil))
+    assert(check_tokens(".", expected), "Should tokenize dot")
+    return
+}
+
+let test_semicolon: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokSemicolon, Cons(TokEOF, Nil))
+    assert(check_tokens(";", expected), "Should tokenize semicolon")
+    return
+}
+
+let test_cut: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokCut, Cons(TokEOF, Nil))
+    assert(check_tokens("!", expected), "Should tokenize cut")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Special Tokens
+// -----------------------------------------------------------------------------
+
+let test_implies: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokImplies, Cons(TokEOF, Nil))
+    assert(check_tokens(":-", expected), "Should tokenize implies")
+    return
+}
+
+let test_query: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokQuery, Cons(TokEOF, Nil))
+    assert(check_tokens("?-", expected), "Should tokenize query")
+    return
+}
+
+let test_arrow: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokArrow, Cons(TokEOF, Nil))
+    assert(check_tokens("-->", expected), "Should tokenize DCG arrow")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Operators
+// -----------------------------------------------------------------------------
+
+let test_plus_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("+"), Cons(TokEOF, Nil))
+    assert(check_tokens("+", expected), "Should tokenize plus operator")
+    return
+}
+
+let test_minus_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("-"), Cons(TokEOF, Nil))
+    assert(check_tokens("- ", expected), "Should tokenize minus operator (with space)")
+    return
+}
+
+let test_multiply_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("*"), Cons(TokEOF, Nil))
+    assert(check_tokens("*", expected), "Should tokenize multiply operator")
+    return
+}
+
+let test_divide_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("/"), Cons(TokEOF, Nil))
+    assert(check_tokens("/", expected), "Should tokenize divide operator")
+    return
+}
+
+let test_equals_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("="), Cons(TokEOF, Nil))
+    assert(check_tokens("=", expected), "Should tokenize equals operator")
+    return
+}
+
+let test_less_than_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("<"), Cons(TokEOF, Nil))
+    assert(check_tokens("<", expected), "Should tokenize less than operator")
+    return
+}
+
+let test_greater_than_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp(">"), Cons(TokEOF, Nil))
+    assert(check_tokens(">", expected), "Should tokenize greater than operator")
+    return
+}
+
+let test_not_equals_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("\\="), Cons(TokEOF, Nil))
+    assert(check_tokens("\\=", expected), "Should tokenize not equals operator")
+    return
+}
+
+let test_arithmetic_equals_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("=:="), Cons(TokEOF, Nil))
+    assert(check_tokens("=:=", expected), "Should tokenize arithmetic equals operator")
+    return
+}
+
+let test_less_equal_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp("=<"), Cons(TokEOF, Nil))
+    assert(check_tokens("=<", expected), "Should tokenize less than or equal operator")
+    return
+}
+
+let test_greater_equal_op: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokOp(">="), Cons(TokEOF, Nil))
+    assert(check_tokens(">=", expected), "Should tokenize greater than or equal operator")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Quoted Atoms
+// -----------------------------------------------------------------------------
+
+let test_simple_quoted_atom: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("hello world"), Cons(TokEOF, Nil))
+    assert(check_tokens("'hello world'", expected), "Should tokenize quoted atom with spaces")
+    return
+}
+
+let test_quoted_atom_with_special_chars: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo-bar"), Cons(TokEOF, Nil))
+    assert(check_tokens("'foo-bar'", expected), "Should tokenize quoted atom with special chars")
+    return
+}
+
+let test_quoted_atom_with_escaped_quote: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("it's"), Cons(TokEOF, Nil))
+    assert(check_tokens("'it''s'", expected), "Should tokenize quoted atom with escaped quote")
+    return
+}
+
+let test_empty_quoted_atom: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom(""), Cons(TokEOF, Nil))
+    assert(check_tokens("''", expected), "Should tokenize empty quoted atom")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Strings
+// -----------------------------------------------------------------------------
+
+let test_simple_string: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokString("hello"), Cons(TokEOF, Nil))
+    assert(check_tokens("\"hello\"", expected), "Should tokenize simple string")
+    return
+}
+
+let test_string_with_spaces: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokString("hello world"), Cons(TokEOF, Nil))
+    assert(check_tokens("\"hello world\"", expected), "Should tokenize string with spaces")
+    return
+}
+
+let test_string_with_escape_n: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokString("hello\nworld"), Cons(TokEOF, Nil))
+    assert(check_tokens("\"hello\\nworld\"", expected), "Should tokenize string with newline escape")
+    return
+}
+
+let test_string_with_escape_t: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokString("hello\tworld"), Cons(TokEOF, Nil))
+    assert(check_tokens("\"hello\\tworld\"", expected), "Should tokenize string with tab escape")
+    return
+}
+
+let test_empty_string: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokString(""), Cons(TokEOF, Nil))
+    assert(check_tokens("\"\"", expected), "Should tokenize empty string")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Comments
+// -----------------------------------------------------------------------------
+
+let test_line_comment: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokEOF, Nil))
+    assert(check_tokens("foo % this is a comment", expected), "Should skip line comment")
+    return
+}
+
+let test_line_comment_full_line: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokEOF, Nil))
+    assert(check_tokens("% comment\nfoo", expected), "Should skip full line comment")
+    return
+}
+
+let test_block_comment: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokAtom("bar"), Cons(TokEOF, Nil)))
+    assert(check_tokens("foo /* comment */ bar", expected), "Should skip block comment")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Whitespace
+// -----------------------------------------------------------------------------
+
+let test_spaces: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokAtom("bar"), Cons(TokEOF, Nil)))
+    assert(check_tokens("   foo   bar   ", expected), "Should handle multiple spaces")
+    return
+}
+
+let test_tabs: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokAtom("bar"), Cons(TokEOF, Nil)))
+    assert(check_tokens("\tfoo\tbar\t", expected), "Should handle tabs")
+    return
+}
+
+let test_newlines: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokAtom("bar"), Cons(TokEOF, Nil)))
+    assert(check_tokens("foo\nbar", expected), "Should handle newlines")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Complex Expressions
+// -----------------------------------------------------------------------------
+
+let test_compound_term: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokLParen,
+        Cons(TokVar("X"), Cons(TokComma,
+        Cons(TokVar("Y"), Cons(TokRParen,
+        Cons(TokEOF, Nil)))))))
+    assert(check_tokens("foo(X, Y)", expected), "Should tokenize compound term")
+    return
+}
+
+let test_list_literal: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokLBracket,
+        Cons(TokNum(1), Cons(TokComma,
+        Cons(TokNum(2), Cons(TokComma,
+        Cons(TokNum(3), Cons(TokRBracket,
+        Cons(TokEOF, Nil))))))))
+    assert(check_tokens("[1, 2, 3]", expected), "Should tokenize list literal")
+    return
+}
+
+let test_list_with_tail: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokLBracket,
+        Cons(TokVar("H"), Cons(TokPipe,
+        Cons(TokVar("T"), Cons(TokRBracket,
+        Cons(TokEOF, Nil))))))
+    assert(check_tokens("[H|T]", expected), "Should tokenize list with tail")
+    return
+}
+
+let test_clause: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokAtom("foo"), Cons(TokLParen,
+        Cons(TokVar("X"), Cons(TokRParen,
+        Cons(TokImplies,
+        Cons(TokAtom("bar"), Cons(TokLParen,
+        Cons(TokVar("X"), Cons(TokRParen,
+        Cons(TokDot,
+        Cons(TokEOF, Nil)))))))))))
+    assert(check_tokens("foo(X) :- bar(X).", expected), "Should tokenize clause")
+    return
+}
+
+let test_arithmetic_expression: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("X"),
+        Cons(TokOp("+"),
+        Cons(TokNum(1),
+        Cons(TokOp("*"),
+        Cons(TokNum(2),
+        Cons(TokEOF, Nil))))))
+    assert(check_tokens("X + 1 * 2", expected), "Should tokenize arithmetic expression")
+    return
+}
+
+let test_comparison: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokVar("X"),
+        Cons(TokOp(">"),
+        Cons(TokNum(0),
+        Cons(TokEOF, Nil))))
+    assert(check_tokens("X > 0", expected), "Should tokenize comparison")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Error Cases
+// -----------------------------------------------------------------------------
+
+let test_unterminated_string: fn() -> void = fn() -> void {
+    assert(check_error("\"hello"), "Should error on unterminated string")
+    return
+}
+
+let test_unterminated_quoted_atom: fn() -> void = fn() -> void {
+    assert(check_error("'hello"), "Should error on unterminated quoted atom")
+    return
+}
+
+let test_invalid_escape: fn() -> void = fn() -> void {
+    assert(check_error("\"\\q\""), "Should error on invalid escape sequence")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Edge Cases
+// -----------------------------------------------------------------------------
+
+let test_empty_input: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokEOF, Nil)
+    assert(check_tokens("", expected), "Should handle empty input")
+    return
+}
+
+let test_only_whitespace: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokEOF, Nil)
+    assert(check_tokens("   \t\n  ", expected), "Should handle only whitespace")
+    return
+}
+
+let test_only_comment: fn() -> void = fn() -> void {
+    let expected: List[Token] = Cons(TokEOF, Nil)
+    assert(check_tokens("% just a comment", expected), "Should handle only comment")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running lexer tests...")
+
+    // Atom tests
+    test_simple_atom()
+    test_atom_with_underscore()
+    test_atom_with_digits()
+    test_multiple_atoms()
+
+    // Variable tests
+    test_simple_variable()
+    test_variable_with_lowercase()
+    test_underscore_variable()
+    test_named_underscore_variable()
+    test_variable_with_digits()
+
+    // Number tests
+    test_single_digit()
+    test_positive_number()
+    test_negative_number()
+    test_large_number()
+
+    // Punctuation tests
+    test_lparen()
+    test_rparen()
+    test_lbracket()
+    test_rbracket()
+    test_lbrace()
+    test_rbrace()
+    test_comma()
+    test_pipe()
+    test_dot()
+    test_semicolon()
+    test_cut()
+
+    // Special token tests
+    test_implies()
+    test_query()
+    test_arrow()
+
+    // Operator tests
+    test_plus_op()
+    test_minus_op()
+    test_multiply_op()
+    test_divide_op()
+    test_equals_op()
+    test_less_than_op()
+    test_greater_than_op()
+    test_not_equals_op()
+    test_arithmetic_equals_op()
+    test_less_equal_op()
+    test_greater_equal_op()
+
+    // Quoted atom tests
+    test_simple_quoted_atom()
+    test_quoted_atom_with_special_chars()
+    test_quoted_atom_with_escaped_quote()
+    test_empty_quoted_atom()
+
+    // String tests
+    test_simple_string()
+    test_string_with_spaces()
+    test_string_with_escape_n()
+    test_string_with_escape_t()
+    test_empty_string()
+
+    // Comment tests
+    test_line_comment()
+    test_line_comment_full_line()
+    test_block_comment()
+
+    // Whitespace tests
+    test_spaces()
+    test_tabs()
+    test_newlines()
+
+    // Complex expression tests
+    test_compound_term()
+    test_list_literal()
+    test_list_with_tail()
+    test_clause()
+    test_arithmetic_expression()
+    test_comparison()
+
+    // Error tests
+    test_unterminated_string()
+    test_unterminated_quoted_atom()
+    test_invalid_escape()
+
+    // Edge case tests
+    test_empty_input()
+    test_only_whitespace()
+    test_only_comment()
+
+    std.io.println("All lexer tests passed!")
+    return
+}
