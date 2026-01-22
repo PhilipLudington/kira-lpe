@@ -209,9 +209,9 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Implement `;/2` (disjunction) with proper backtracking
 
 ### 6.2 Dynamic Predicates
-- [ ] Implement `assert/1` and `asserta/1`
-- [ ] Implement `retract/1`
-- [ ] Handle clause modification during execution
+- [x] Implement `assert/1` and `asserta/1`
+- [x] Implement `retract/1`
+- [x] Handle clause modification during execution
 
 ### 6.3 I/O Predicates
 - [ ] Implement `write/1`, `writeln/1`, `nl/0`
@@ -242,6 +242,7 @@ logic/
 │   ├── lists.ki
 │   ├── meta.ki
 │   ├── control.ki
+│   ├── dynamic.ki
 │   └── io.ki
 ├── parser/
 │   ├── lexer.ki
@@ -255,7 +256,9 @@ tests/
 ├── test_unify.ki
 ├── test_resolve.ki
 ├── test_parser.ki
-└── test_builtins.ki
+├── test_builtins.ki
+├── test_dynamic.ki
+└── test_cut_negation.ki
 
 examples/
 ├── family.pl
@@ -287,6 +290,14 @@ examples/
 - Use `functor` to inspect terms
 - Use `call` for higher-order predicates
 - Use `copy_term` for meta-programming
+
+### After Phase 6.1-6.2
+- Use `!` (cut) to prune search
+- Use `\+` for negation as failure
+- Use `->` and `;` for if-then-else
+- Use `assert/1` to add facts dynamically
+- Use `retract/1` to remove facts
+- Modify program during query execution
 
 ---
 

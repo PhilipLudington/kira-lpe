@@ -38,6 +38,7 @@ import logic.unify
 import logic.clause
 import logic.program
 import logic.builtins.control
+import logic.builtins.dynamic
 
 // -----------------------------------------------------------------------------
 // Types
@@ -77,9 +78,10 @@ pub type SearchState = List[ChoicePoint]
 
 /// Result of attempting to prove a query.
 pub type QueryResult =
-    | Success(Substitution)         // Found a solution with these bindings
-    | Failure                       // No (more) solutions exist
-    | Error(string)                 // An error occurred
+    | Success(Substitution)                    // Found a solution with these bindings
+    | SuccessWithProgram(Substitution, Program) // Success with modified program (for assert/retract)
+    | Failure                                  // No (more) solutions exist
+    | Error(string)                            // An error occurred
 
 /// Result with full error context (for enhanced error reporting).
 pub type QueryResultWithContext =
@@ -357,28 +359,112 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                 let state_with_right: SearchState = Cons(right_cp, rest_state)
                                 return search(program, Cons(left_cp, state_with_right))
                             }
+                            BModifyProgram(new_goals, new_subst, modification) => {
+                                // Apply the program modification
+                                let modified_program: Program = apply_modification(program, modification)
+                                // Create new choice point and continue with modified program
+                                let new_cp: ChoicePoint = ChoicePoint {
+                                    goals: new_goals,
+                                    subst: new_subst,
+                                    remaining_clauses: Nil,
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack,
+                                    is_cut_barrier: false
+                                }
+                                // Continue search with modified program
+                                let (result, final_state): (QueryResult, SearchState) = search(modified_program, Cons(new_cp, rest_state))
+                                // Wrap result to indicate program was modified
+                                return wrap_result_with_program(result, modified_program, final_state)
+                            }
+                            BRetract(new_goals, new_subst, modification, alternatives) => {
+                                // Apply the first retract modification
+                                let modified_program: Program = apply_modification(program, modification)
+                                // Create alternative choice points for other matching clauses
+                                let alt_state: SearchState = create_retract_alternatives(
+                                    rest_goals, cp.var_counter, alternatives, rest_state, new_stack, program
+                                )
+                                // Create new choice point for current retraction
+                                let new_cp: ChoicePoint = ChoicePoint {
+                                    goals: new_goals,
+                                    subst: new_subst,
+                                    remaining_clauses: Nil,
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack,
+                                    is_cut_barrier: false
+                                }
+                                // Continue search with modified program
+                                let (result, final_state): (QueryResult, SearchState) = search(modified_program, Cons(new_cp, alt_state))
+                                // Wrap result to indicate program was modified
+                                return wrap_result_with_program(result, modified_program, final_state)
+                            }
                             BNotBuiltin => {
-                                // Check if this is a special marker
-                                match goal {
-                                    Compound(functor, args) => {
-                                        if functor == "$$negation$$" {
-                                            // Handle negation as failure
-                                            return handle_negation(program, args, rest_goals, cp.subst, cp.var_counter, rest_state, new_stack)
+                                // Try dynamic builtins (assert/retract)
+                                let dynamic_result: BuiltinResult = try_dynamic_builtin(goal, rest_goals, cp.subst, program)
+                                match dynamic_result {
+                                    BModifyProgram(new_goals, new_subst, modification) => {
+                                        // Apply the program modification
+                                        let modified_program: Program = apply_modification(program, modification)
+                                        let new_cp: ChoicePoint = ChoicePoint {
+                                            goals: new_goals,
+                                            subst: new_subst,
+                                            remaining_clauses: Nil,
+                                            var_counter: cp.var_counter,
+                                            goal_stack: new_stack,
+                                            is_cut_barrier: false
                                         }
-                                        if functor == "$$if_then_else$$" {
-                                            // Handle if-then-else
-                                            return handle_if_then_else(program, args, rest_goals, cp.subst, cp.var_counter, rest_state, new_stack)
+                                        let (result, final_state): (QueryResult, SearchState) = search(modified_program, Cons(new_cp, rest_state))
+                                        return wrap_result_with_program(result, modified_program, final_state)
+                                    }
+                                    BRetract(new_goals, new_subst, modification, alternatives) => {
+                                        let modified_program: Program = apply_modification(program, modification)
+                                        let alt_state: SearchState = create_retract_alternatives(
+                                            rest_goals, cp.var_counter, alternatives, rest_state, new_stack, program
+                                        )
+                                        let new_cp: ChoicePoint = ChoicePoint {
+                                            goals: new_goals,
+                                            subst: new_subst,
+                                            remaining_clauses: Nil,
+                                            var_counter: cp.var_counter,
+                                            goal_stack: new_stack,
+                                            is_cut_barrier: false
                                         }
-                                        // Not a builtin - use normal clause resolution
-                                        let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
-                                        return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
+                                        let (result, final_state): (QueryResult, SearchState) = search(modified_program, Cons(new_cp, alt_state))
+                                        return wrap_result_with_program(result, modified_program, final_state)
+                                    }
+                                    BFailure => {
+                                        return search(program, rest_state)
+                                    }
+                                    BError(msg) => {
+                                        let error_msg: string = format_error_with_stack(msg, new_stack)
+                                        return (Error(error_msg), Nil)
+                                    }
+                                    BNotBuiltin => {
+                                        // Check if this is a special marker
+                                        match goal {
+                                            Compound(functor, args) => {
+                                                if functor == "$$negation$$" {
+                                                    // Handle negation as failure
+                                                    return handle_negation(program, args, rest_goals, cp.subst, cp.var_counter, rest_state, new_stack)
+                                                }
+                                                if functor == "$$if_then_else$$" {
+                                                    // Handle if-then-else
+                                                    return handle_if_then_else(program, args, rest_goals, cp.subst, cp.var_counter, rest_state, new_stack)
+                                                }
+                                                // Not a builtin - use normal clause resolution
+                                                let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+                                                return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
+                                            }
+                                            _ => {
+                                                // Not a builtin - use normal clause resolution
+                                                let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+                                                return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
+                                            }
+                                        }
                                     }
                                     _ => {
-                                        // Not a builtin - use normal clause resolution
-                                        // Get clauses to try
+                                        // Handle other cases (BSuccess, BCut, etc.) - shouldn't happen from dynamic builtins
+                                        // but handle gracefully by falling through to clause resolution
                                         let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
-
-                                        // Try to find a solution with these clauses
                                         return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
                                     }
                                 }
@@ -389,6 +475,103 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
             }
         }
     }
+
+/// Apply a program modification.
+let apply_modification: fn(Program, ProgramModification) -> Program =
+    fn(program: Program, modification: ProgramModification) -> Program {
+        match modification {
+            AddClauseEnd(clause) => {
+                return add_clause(program, clause)
+            }
+            AddClauseStart(clause) => {
+                return add_clause_first(program, clause)
+            }
+            RemoveClause(clause) => {
+                return remove_clause(program, clause)
+            }
+        }
+    }
+
+/// Wrap a result to indicate a program was modified (for assert/retract).
+let wrap_result_with_program: fn(QueryResult, Program, SearchState) -> (QueryResult, SearchState) =
+    fn(result: QueryResult, program: Program, state: SearchState) -> (QueryResult, SearchState) {
+        match result {
+            Success(subst) => {
+                // Convert to SuccessWithProgram to pass the modified program back
+                return (SuccessWithProgram(subst, program), state)
+            }
+            SuccessWithProgram(subst, prog) => {
+                // Already has a program, keep it
+                return (SuccessWithProgram(subst, prog), state)
+            }
+            _ => {
+                // Failure or Error - return as-is
+                return (result, state)
+            }
+        }
+    }
+
+/// Create alternative choice points for retract backtracking.
+/// Each alternative represents a different clause that could be retracted.
+let create_retract_alternatives: fn(Goals, i64, List[RetractAlternative], SearchState, GoalStack, Program) -> SearchState =
+    fn(rest_goals: Goals, counter: i64, alternatives: List[RetractAlternative], base_state: SearchState, stack: GoalStack, program: Program) -> SearchState {
+        match alternatives {
+            Nil => {
+                return base_state
+            }
+            Cons(alt, more_alts) => {
+                // Create a choice point for this alternative
+                // We'll encode the retract action in a special goal
+                let retract_goal: Term = Compound("$$retract_alt$$", Cons(
+                    clause_to_term(alt.clause),
+                    Nil
+                ))
+                let alt_goals: Goals = Cons(retract_goal, rest_goals)
+                let alt_cp: ChoicePoint = ChoicePoint {
+                    goals: alt_goals,
+                    subst: alt.subst,
+                    remaining_clauses: Nil,
+                    var_counter: counter,
+                    goal_stack: stack,
+                    is_cut_barrier: false
+                }
+                // Build state with remaining alternatives first, then this one
+                let state_with_more: SearchState = create_retract_alternatives(rest_goals, counter, more_alts, base_state, stack, program)
+                return Cons(alt_cp, state_with_more)
+            }
+        }
+    }
+
+/// Convert a clause to a term representation for the retract alternative marker.
+let clause_to_term: fn(Clause) -> Term = fn(clause: Clause) -> Term {
+    match clause.body {
+        Nil => {
+            // Fact - just return the head
+            return clause.head
+        }
+        _ => {
+            // Rule - return (Head :- Body)
+            let body_term: Term = goals_list_to_term(clause.body)
+            return Compound(":-", Cons(clause.head, Cons(body_term, Nil)))
+        }
+    }
+}
+
+/// Convert a goals list to a conjunction term.
+let goals_list_to_term: fn(List[Term]) -> Term = fn(goals: List[Term]) -> Term {
+    match goals {
+        Nil => {
+            return Atom("true")
+        }
+        Cons(single, Nil) => {
+            return single
+        }
+        Cons(first, rest) => {
+            let rest_term: Term = goals_list_to_term(rest)
+            return Compound(",", Cons(first, Cons(rest_term, Nil)))
+        }
+    }
+}
 
 /// Format an error message with goal stack trace.
 let format_error_with_stack: fn(string, GoalStack) -> string =
@@ -567,6 +750,7 @@ let collect_solutions: fn(Program, SearchState, List[Substitution]) -> List[Subs
 pub let is_success: fn(QueryResult) -> bool = fn(result: QueryResult) -> bool {
     match result {
         Success(_) => { return true }
+        SuccessWithProgram(_, _) => { return true }
         _ => { return false }
     }
 }
@@ -592,6 +776,16 @@ pub let get_substitution: fn(QueryResult) -> Option[Substitution] =
     fn(result: QueryResult) -> Option[Substitution] {
         match result {
             Success(subst) => { return Some(subst) }
+            SuccessWithProgram(subst, _) => { return Some(subst) }
+            _ => { return None }
+        }
+    }
+
+/// Get the program from a result that modified the program.
+pub let get_program: fn(QueryResult) -> Option[Program] =
+    fn(result: QueryResult) -> Option[Program] {
+        match result {
+            SuccessWithProgram(_, prog) => { return Some(prog) }
             _ => { return None }
         }
     }
@@ -604,6 +798,12 @@ pub let get_substitution: fn(QueryResult) -> Option[Substitution] =
 pub let result_to_string: fn(QueryResult) -> string = fn(result: QueryResult) -> string {
     match result {
         Success(subst) => {
+            if is_empty(subst) {
+                return "true"
+            }
+            return subst_to_string(subst)
+        }
+        SuccessWithProgram(subst, _) => {
             if is_empty(subst) {
                 return "true"
             }

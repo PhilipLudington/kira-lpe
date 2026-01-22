@@ -132,6 +132,63 @@ pub let is_empty_program: fn(Program) -> bool = fn(program: Program) -> bool {
     }
 }
 
+/// Remove a specific clause from the program.
+/// Uses clause equality (structural comparison of head and body).
+/// Returns a new program with the clause removed.
+/// If the clause is not found, returns the program unchanged.
+pub let remove_clause: fn(Program, Clause) -> Program =
+    fn(program: Program, clause: Clause) -> Program {
+        let new_clauses: List[Clause] = remove_first_matching(program.clauses, clause)
+        // Rebuild the index since we removed a clause
+        let new_index: ClauseIndex = build_index(new_clauses)
+        return Program { clauses: new_clauses, index: new_index }
+    }
+
+/// Remove the first clause that matches the given clause.
+let remove_first_matching: fn(List[Clause], Clause) -> List[Clause] =
+    fn(clauses: List[Clause], target: Clause) -> List[Clause] {
+        match clauses {
+            Nil => {
+                return Nil
+            }
+            Cons(clause, rest) => {
+                if clauses_equal(clause, target) {
+                    // Found it - skip this clause, return rest
+                    return rest
+                }
+                // Not a match - keep this clause and continue
+                let filtered_rest: List[Clause] = remove_first_matching(rest, target)
+                return Cons(clause, filtered_rest)
+            }
+        }
+    }
+
+/// Check if two clauses are equal (structural comparison).
+let clauses_equal: fn(Clause, Clause) -> bool =
+    fn(c1: Clause, c2: Clause) -> bool {
+        // Compare heads
+        if not term_equals(c1.head, c2.head) {
+            return false
+        }
+        // Compare bodies
+        return goals_equal(c1.body, c2.body)
+    }
+
+/// Check if two goal lists are equal.
+let goals_equal: fn(List[Term], List[Term]) -> bool =
+    fn(gs1: List[Term], gs2: List[Term]) -> bool {
+        match (gs1, gs2) {
+            (Nil, Nil) => { return true }
+            (Cons(g1, rest1), Cons(g2, rest2)) => {
+                if not term_equals(g1, g2) {
+                    return false
+                }
+                return goals_equal(rest1, rest2)
+            }
+            _ => { return false }
+        }
+    }
+
 // -----------------------------------------------------------------------------
 // Clause Matching
 // -----------------------------------------------------------------------------

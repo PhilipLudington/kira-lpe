@@ -1,0 +1,494 @@
+// logic/builtins/dynamic.ki - Dynamic Predicate Builtins
+//
+// This module implements built-in predicates for dynamic clause manipulation:
+// - assert/1, assertz/1: Add a clause to the end of the program
+// - asserta/1: Add a clause to the beginning of the program
+// - retract/1: Remove the first matching clause from the program
+//
+// These predicates allow programs to modify themselves at runtime,
+// which is essential for many Prolog patterns like memoization,
+// global state, and dynamic knowledge bases.
+
+module logic.builtins.dynamic
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.builtins.control
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// Goals type alias
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// Dynamic Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a dynamic builtin predicate.
+/// Returns BNotBuiltin if the goal is not a dynamic predicate.
+///
+/// Supported builtins:
+/// - assert/1, assertz/1: Add clause to end of program
+/// - asserta/1: Add clause to beginning of program
+/// - retract/1: Remove matching clause from program
+/// - abolish/1: Remove all clauses for a predicate (not yet implemented)
+pub let try_dynamic_builtin: fn(Term, Goals, Substitution, Program) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution, program: Program) -> BuiltinResult {
+        // Walk the goal to resolve any bound variables
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            Compound(functor, args) => {
+                match functor {
+                    "assert" => {
+                        return dispatch_assert(args, rest_goals, subst, false)
+                    }
+                    "assertz" => {
+                        return dispatch_assert(args, rest_goals, subst, false)
+                    }
+                    "asserta" => {
+                        return dispatch_assert(args, rest_goals, subst, true)
+                    }
+                    "retract" => {
+                        return dispatch_retract(args, rest_goals, subst, program)
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Assert Implementations
+// -----------------------------------------------------------------------------
+
+/// Dispatch assert/assertz/asserta with argument extraction.
+let dispatch_assert: fn(List[Term], Goals, Substitution, bool) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, at_start: bool) -> BuiltinResult {
+        match args {
+            Cons(arg, Nil) => {
+                return builtin_assert(arg, rest_goals, subst, at_start)
+            }
+            _ => {
+                let arity: i64 = count_args(args)
+                return BError("Arity error: assert/1 expects 1 argument, got " + int_to_str(arity))
+            }
+        }
+    }
+
+/// Implement assert/1, assertz/1, and asserta/1.
+///
+/// assert(Clause) adds Clause to the program database.
+/// - If at_start is true (asserta), the clause is added at the beginning
+/// - If at_start is false (assert/assertz), the clause is added at the end
+///
+/// The argument can be:
+/// - A fact: assert(foo(a, b)) -> adds foo(a, b).
+/// - A rule: assert((foo(X) :- bar(X))) -> adds foo(X) :- bar(X).
+///
+/// Examples:
+///   ?- assert(likes(bob, pizza)).      % Adds fact
+///   ?- assert((bigger(X, Y) :- size(X, SX), size(Y, SY), SX > SY)).  % Adds rule
+///   ?- asserta(first_choice(a)).       % Adds at beginning
+let builtin_assert: fn(Term, Goals, Substitution, bool) -> BuiltinResult =
+    fn(term_arg: Term, rest_goals: Goals, subst: Substitution, at_start: bool) -> BuiltinResult {
+        // Apply the substitution to get the actual term to assert
+        let term: Term = apply(subst, term_arg)
+
+        // Convert the term to a clause
+        match term_to_clause(term) {
+            Some(clause) => {
+                // Validate the clause head
+                match validate_clause_head(clause.head) {
+                    Some(err) => {
+                        return BError(err)
+                    }
+                    None => {
+                        // Create the appropriate modification
+                        let modification: ProgramModification = if at_start {
+                            AddClauseStart(clause)
+                        } else {
+                            AddClauseEnd(clause)
+                        }
+                        return BModifyProgram(rest_goals, subst, modification)
+                    }
+                }
+            }
+            None => {
+                return BError("assert/1: argument must be a valid clause (fact or rule)")
+            }
+        }
+    }
+
+/// Convert a term to a clause.
+/// Handles both facts (just a term) and rules (Head :- Body).
+let term_to_clause: fn(Term) -> Option[Clause] = fn(term: Term) -> Option[Clause] {
+    match term {
+        // Rule: (Head :- Body) represented as Compound(":-", [Head, Body])
+        Compound(functor, args) => {
+            if functor == ":-" {
+                match args {
+                    Cons(head, Cons(body, Nil)) => {
+                        // Parse the body as a list of goals
+                        let body_goals: List[Term] = body_to_goals(body)
+                        return Some(make_clause(head, body_goals))
+                    }
+                    _ => {
+                        return None
+                    }
+                }
+            }
+            // Regular compound term - it's a fact
+            return Some(make_fact(term))
+        }
+        // Atom - it's a fact
+        Atom(_) => {
+            return Some(make_fact(term))
+        }
+        // Variables and numbers can't be clause heads
+        Var(_) => {
+            return None
+        }
+        Num(_) => {
+            return None
+        }
+    }
+}
+
+/// Convert a body term to a list of goals.
+/// Handles conjunction: (A, B) -> [A, B, ...]
+let body_to_goals: fn(Term) -> List[Term] = fn(body: Term) -> List[Term] {
+    match body {
+        Compound(functor, args) => {
+            if functor == "," {
+                // Conjunction: (A, B)
+                match args {
+                    Cons(left, Cons(right, Nil)) => {
+                        let left_goals: List[Term] = body_to_goals(left)
+                        let right_goals: List[Term] = body_to_goals(right)
+                        return concat_goals(left_goals, right_goals)
+                    }
+                    _ => {
+                        // Malformed conjunction, treat as single goal
+                        return Cons(body, Nil)
+                    }
+                }
+            }
+            // Other compound term - single goal
+            return Cons(body, Nil)
+        }
+        _ => {
+            // Atom, variable, or number - single goal
+            return Cons(body, Nil)
+        }
+    }
+}
+
+/// Validate that a clause head is valid (atom or compound, not variable or number).
+let validate_clause_head: fn(Term) -> Option[string] = fn(head: Term) -> Option[string] {
+    match head {
+        Atom(_) => { return None }
+        Compound(_, _) => { return None }
+        Var(name) => {
+            return Some("assert/1: clause head cannot be a variable (" + name + ")")
+        }
+        Num(n) => {
+            return Some("assert/1: clause head cannot be a number (" + int_to_str(n) + ")")
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Retract Implementation
+// -----------------------------------------------------------------------------
+
+/// Dispatch retract with argument extraction.
+let dispatch_retract: fn(List[Term], Goals, Substitution, Program) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, program: Program) -> BuiltinResult {
+        match args {
+            Cons(arg, Nil) => {
+                return builtin_retract(arg, rest_goals, subst, program)
+            }
+            _ => {
+                let arity: i64 = count_args(args)
+                return BError("Arity error: retract/1 expects 1 argument, got " + int_to_str(arity))
+            }
+        }
+    }
+
+/// Implement retract/1.
+///
+/// retract(Clause) removes the first clause that unifies with Clause.
+/// On backtracking, it can remove additional matching clauses.
+///
+/// The argument can be:
+/// - A fact pattern: retract(foo(X, b)) -> removes matching foo/2 facts
+/// - A rule pattern: retract((foo(X) :- Body)) -> removes matching rules
+///
+/// Examples:
+///   ?- retract(likes(bob, pizza)).     % Remove specific fact
+///   ?- retract(likes(bob, _)).         % Remove any likes(bob, _) fact
+///   ?- retract((bigger(_, _) :- _)).   % Remove any bigger/2 rule
+let builtin_retract: fn(Term, Goals, Substitution, Program) -> BuiltinResult =
+    fn(pattern_arg: Term, rest_goals: Goals, subst: Substitution, program: Program) -> BuiltinResult {
+        // Apply the substitution to get the pattern
+        let pattern: Term = apply(subst, pattern_arg)
+
+        // Convert pattern to clause pattern for matching
+        match term_to_clause_pattern(pattern) {
+            Some((head_pattern, body_pattern)) => {
+                // Find all matching clauses
+                let matches: List[RetractMatch] = find_matching_clauses(program, head_pattern, body_pattern, subst)
+
+                match matches {
+                    Nil => {
+                        // No matching clauses - fail
+                        return BFailure
+                    }
+                    Cons(first_match, more_matches) => {
+                        // Create modification for the first match
+                        let modification: ProgramModification = RemoveClause(first_match.clause)
+
+                        // If there are more matches, create alternatives for backtracking
+                        match more_matches {
+                            Nil => {
+                                // Only one match - simple modification
+                                return BModifyProgram(rest_goals, first_match.new_subst, modification)
+                            }
+                            _ => {
+                                // Multiple matches - return with alternatives
+                                let alternatives: List[RetractAlternative] = matches_to_alternatives(more_matches)
+                                return BRetract(rest_goals, first_match.new_subst, modification, alternatives)
+                            }
+                        }
+                    }
+                }
+            }
+            None => {
+                return BError("retract/1: argument must be a valid clause pattern")
+            }
+        }
+    }
+
+/// Internal type for retract matching results.
+type RetractMatch = {
+    clause: Clause,
+    new_subst: Substitution
+}
+
+/// Convert a term to a clause pattern (head pattern and optional body pattern).
+let term_to_clause_pattern: fn(Term) -> Option[(Term, Option[Term])] =
+    fn(term: Term) -> Option[(Term, Option[Term])] {
+        match term {
+            // Rule pattern: (Head :- Body)
+            Compound(functor, args) => {
+                if functor == ":-" {
+                    match args {
+                        Cons(head, Cons(body, Nil)) => {
+                            return Some((head, Some(body)))
+                        }
+                        _ => {
+                            return None
+                        }
+                    }
+                }
+                // Fact pattern
+                return Some((term, None))
+            }
+            // Atom - fact pattern
+            Atom(_) => {
+                return Some((term, None))
+            }
+            // Variables can match any clause
+            Var(_) => {
+                return Some((term, None))
+            }
+            // Numbers can't be clause heads
+            Num(_) => {
+                return None
+            }
+        }
+    }
+
+/// Find all clauses that match the given pattern.
+let find_matching_clauses: fn(Program, Term, Option[Term], Substitution) -> List[RetractMatch] =
+    fn(program: Program, head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> List[RetractMatch] {
+        // Get all clauses from the program
+        let all_clauses: List[Clause] = program.clauses
+        return filter_matching_clauses(all_clauses, head_pattern, body_pattern, base_subst)
+    }
+
+/// Filter clauses that match the pattern.
+let filter_matching_clauses: fn(List[Clause], Term, Option[Term], Substitution) -> List[RetractMatch] =
+    fn(clauses: List[Clause], head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> List[RetractMatch] {
+        match clauses {
+            Nil => {
+                return Nil
+            }
+            Cons(clause, rest) => {
+                let rest_matches: List[RetractMatch] = filter_matching_clauses(rest, head_pattern, body_pattern, base_subst)
+
+                // Try to match this clause
+                match try_match_clause(clause, head_pattern, body_pattern, base_subst) {
+                    Some(new_subst) => {
+                        let match_entry: RetractMatch = RetractMatch {
+                            clause: clause,
+                            new_subst: new_subst
+                        }
+                        return Cons(match_entry, rest_matches)
+                    }
+                    None => {
+                        return rest_matches
+                    }
+                }
+            }
+        }
+    }
+
+/// Try to match a clause against the pattern.
+/// Returns the new substitution if successful.
+let try_match_clause: fn(Clause, Term, Option[Term], Substitution) -> Option[Substitution] =
+    fn(clause: Clause, head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> Option[Substitution] {
+        // First, try to unify the head
+        match unify(head_pattern, clause.head, base_subst) {
+            None => {
+                return None
+            }
+            Some(head_subst) => {
+                // Head matched - now check body if specified
+                match body_pattern {
+                    None => {
+                        // No body pattern - match any clause (fact or rule)
+                        return Some(head_subst)
+                    }
+                    Some(body_term) => {
+                        // Convert clause body to a term for matching
+                        let clause_body_term: Term = goals_to_body_term(clause.body)
+                        match unify(body_term, clause_body_term, head_subst) {
+                            None => {
+                                return None
+                            }
+                            Some(full_subst) => {
+                                return Some(full_subst)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+/// Convert a list of goals back to a body term.
+/// [A, B, C] -> (A, (B, C))
+let goals_to_body_term: fn(List[Term]) -> Term = fn(goals: List[Term]) -> Term {
+    match goals {
+        Nil => {
+            // Empty body = true
+            return Atom("true")
+        }
+        Cons(single, Nil) => {
+            // Single goal
+            return single
+        }
+        Cons(first, rest) => {
+            // Multiple goals - create conjunction
+            let rest_term: Term = goals_to_body_term(rest)
+            return Compound(",", Cons(first, Cons(rest_term, Nil)))
+        }
+    }
+}
+
+/// Convert remaining matches to RetractAlternative list.
+let matches_to_alternatives: fn(List[RetractMatch]) -> List[RetractAlternative] =
+    fn(matches: List[RetractMatch]) -> List[RetractAlternative] {
+        match matches {
+            Nil => {
+                return Nil
+            }
+            Cons(m, rest) => {
+                let alt: RetractAlternative = RetractAlternative {
+                    clause: m.clause,
+                    subst: m.new_subst
+                }
+                let rest_alts: List[RetractAlternative] = matches_to_alternatives(rest)
+                return Cons(alt, rest_alts)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Count arguments in a term list.
+let count_args: fn(List[Term]) -> i64 = fn(args: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = args
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, rest) => {
+                count = count + 1
+                current = rest
+            }
+        }
+    }
+    return count
+}
+
+/// Concatenate two goal lists.
+let concat_goals: fn(List[Term], List[Term]) -> List[Term] =
+    fn(gs1: List[Term], gs2: List[Term]) -> List[Term] {
+        match gs1 {
+            Nil => { return gs2 }
+            Cons(head, tail) => {
+                return Cons(head, concat_goals(tail, gs2))
+            }
+        }
+    }
+
+/// Convert i64 to string.
+let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+    loop {
+        if num == 0 { break }
+        let digit: i64 = num mod 10
+        let char: string = match digit {
+            0 => { "0" }
+            1 => { "1" }
+            2 => { "2" }
+            3 => { "3" }
+            4 => { "4" }
+            5 => { "5" }
+            6 => { "6" }
+            7 => { "7" }
+            8 => { "8" }
+            _ => { "9" }
+        }
+        result = char + result
+        num = num / 10
+    }
+    if is_negative {
+        result = "-" + result
+    }
+    return result
+}

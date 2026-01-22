@@ -540,6 +540,28 @@ effect fn handle_query(state: ReplState, goals: Goals, vars: List[string]) -> IO
                 }
             }
         }
+        SuccessWithProgram(subst, new_program) => {
+            // Query succeeded and modified the program (assert/retract)
+            let output: string = print_bindings(subst, vars)
+            std.io.print(output)
+            // Update program in state
+            let updated_state: ReplState = ReplState {
+                program: new_program,
+                search_state: state.search_state,
+                query_vars: state.query_vars
+            }
+            // Check if there might be more solutions
+            match search_state {
+                Nil => {
+                    std.io.println(".")
+                    return clear_search_state(updated_state)
+                }
+                _ => {
+                    std.io.print(" ")
+                    return with_search_state(updated_state, search_state, vars)
+                }
+            }
+        }
         Failure => {
             std.io.println("false.")
             return clear_search_state(state)
@@ -573,6 +595,25 @@ effect fn handle_next_solution(state: ReplState) -> IO[ReplState] {
                         _ => {
                             std.io.print(" ")
                             return with_search_state(state, new_search, state.query_vars)
+                        }
+                    }
+                }
+                SuccessWithProgram(subst, new_program) => {
+                    let output: string = print_bindings(subst, state.query_vars)
+                    std.io.print(output)
+                    let updated_state: ReplState = ReplState {
+                        program: new_program,
+                        search_state: state.search_state,
+                        query_vars: state.query_vars
+                    }
+                    match new_search {
+                        Nil => {
+                            std.io.println(".")
+                            return clear_search_state(updated_state)
+                        }
+                        _ => {
+                            std.io.print(" ")
+                            return with_search_state(updated_state, new_search, state.query_vars)
                         }
                     }
                 }
@@ -670,10 +711,18 @@ effect fn show_help() -> IO[void] {
     std.io.println("  - Lists: [], [a, b, c], [H|T]")
     std.io.println("  - Operators: X = Y, X \\= Y, X == Y, X \\== Y")
     std.io.println("")
+    std.io.println("Dynamic predicates:")
+    std.io.println("  - assert(Clause): Add clause to end of program")
+    std.io.println("  - assertz(Clause): Same as assert (add to end)")
+    std.io.println("  - asserta(Clause): Add clause to beginning of program")
+    std.io.println("  - retract(Clause): Remove first matching clause")
+    std.io.println("")
     std.io.println("Examples:")
-    std.io.println("  ?- parent(tom, X).     % Query parent relationship")
-    std.io.println("  ?- [family].           % Load family.pl")
-    std.io.println("  ?- append([1,2], [3], X).  % List operations")
+    std.io.println("  ?- parent(tom, X).           % Query parent relationship")
+    std.io.println("  ?- [family].                 % Load family.pl")
+    std.io.println("  ?- append([1,2], [3], X).    % List operations")
+    std.io.println("  ?- assert(likes(bob, pizza)). % Add a fact")
+    std.io.println("  ?- retract(likes(bob, _)).   % Remove matching facts")
     std.io.println("")
     return
 }

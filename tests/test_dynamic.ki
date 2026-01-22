@@ -1,0 +1,381 @@
+// tests/test_dynamic.ki - Tests for Dynamic Predicates
+//
+// Tests for assert/1, assertz/1, asserta/1, and retract/1.
+
+module tests.test_dynamic
+
+import logic.term
+import logic.substitution
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+import logic.builtins.dynamic
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+let assert_true: fn(bool, string) -> void = fn(condition: bool, message: string) -> void {
+    if not condition {
+        panic("Assertion failed: " + message)
+    }
+    return
+}
+
+let assert_false: fn(bool, string) -> void = fn(condition: bool, message: string) -> void {
+    if condition {
+        panic("Assertion failed: " + message)
+    }
+    return
+}
+
+let assert_success: fn(QueryResult, string) -> void =
+    fn(result: QueryResult, message: string) -> void {
+        match result {
+            Success(_) => { return }
+            SuccessWithProgram(_, _) => { return }
+            Failure => { panic("Expected success but got failure: " + message) }
+            Error(e) => { panic("Expected success but got error: " + e + " - " + message) }
+        }
+    }
+
+let assert_failure: fn(QueryResult, string) -> void =
+    fn(result: QueryResult, message: string) -> void {
+        match result {
+            Success(_) => { panic("Expected failure but got success: " + message) }
+            SuccessWithProgram(_, _) => { panic("Expected failure but got success: " + message) }
+            Failure => { return }
+            Error(e) => { panic("Expected failure but got error: " + e + " - " + message) }
+        }
+    }
+
+// Get program from result (for assert/retract tests)
+let get_result_program: fn(QueryResult, Program) -> Program =
+    fn(result: QueryResult, default: Program) -> Program {
+        match result {
+            SuccessWithProgram(_, prog) => { return prog }
+            _ => { return default }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Assert Tests
+// -----------------------------------------------------------------------------
+
+/// Test: assert adds a fact to the program
+let test_assert_adds_fact: fn() -> void = fn() -> void {
+    // Start with empty program
+    let prog: Program = empty_program()
+
+    // Assert foo(a)
+    let assert_goal: Term = Compound("assert", Cons(
+        Compound("foo", Cons(Atom("a"), Nil)),
+        Nil
+    ))
+    let goals: List[Term] = Cons(assert_goal, Nil)
+    let result: QueryResult = prove(prog, goals)
+
+    assert_success(result, "assert(foo(a)) should succeed")
+
+    // Get the modified program
+    let new_prog: Program = get_result_program(result, prog)
+
+    // Query foo(a) should now succeed
+    let query_goal: Term = Compound("foo", Cons(Atom("a"), Nil))
+    let query_result: QueryResult = prove(new_prog, Cons(query_goal, Nil))
+    assert_success(query_result, "foo(a) should be provable after assert")
+
+    return
+}
+
+/// Test: assertz adds clause at end
+let test_assertz_adds_at_end: fn() -> void = fn() -> void {
+    // Start with foo(first).
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("first"), Nil))))
+
+    // assertz(foo(second))
+    let assertz_goal: Term = Compound("assertz", Cons(
+        Compound("foo", Cons(Atom("second"), Nil)),
+        Nil
+    ))
+    let result: QueryResult = prove(prog, Cons(assertz_goal, Nil))
+    assert_success(result, "assertz(foo(second)) should succeed")
+
+    let new_prog: Program = get_result_program(result, prog)
+
+    // Count clauses - should be 2
+    let count: i64 = clause_count(new_prog)
+    assert_true(count == 2, "Program should have 2 clauses after assertz")
+
+    return
+}
+
+/// Test: asserta adds clause at beginning
+let test_asserta_adds_at_beginning: fn() -> void = fn() -> void {
+    // Start with foo(second).
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("second"), Nil))))
+
+    // asserta(foo(first))
+    let asserta_goal: Term = Compound("asserta", Cons(
+        Compound("foo", Cons(Atom("first"), Nil)),
+        Nil
+    ))
+    let result: QueryResult = prove(prog, Cons(asserta_goal, Nil))
+    assert_success(result, "asserta(foo(first)) should succeed")
+
+    let new_prog: Program = get_result_program(result, prog)
+
+    // First clause should be foo(first)
+    match new_prog.clauses {
+        Cons(first_clause, _) => {
+            match first_clause.head {
+                Compound(_, args) => {
+                    match args {
+                        Cons(Atom(name), _) => {
+                            assert_true(name == "first", "First clause should be foo(first)")
+                        }
+                        _ => { panic("Expected atom argument") }
+                    }
+                }
+                _ => { panic("Expected compound head") }
+            }
+        }
+        Nil => { panic("Program should not be empty") }
+    }
+
+    return
+}
+
+/// Test: assert with rule
+let test_assert_rule: fn() -> void = fn() -> void {
+    // Start with bar(a).
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("bar", Cons(Atom("a"), Nil))))
+
+    // assert((foo(X) :- bar(X)))
+    // Represented as: assert( ':-'(foo(X), bar(X)) )
+    let rule_term: Term = Compound(":-", Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Compound("bar", Cons(Var("X"), Nil)), Nil)
+    ))
+    let assert_goal: Term = Compound("assert", Cons(rule_term, Nil))
+
+    let result: QueryResult = prove(prog, Cons(assert_goal, Nil))
+    assert_success(result, "assert rule should succeed")
+
+    let new_prog: Program = get_result_program(result, prog)
+
+    // Query foo(a) should now succeed via the rule
+    let query_goal: Term = Compound("foo", Cons(Atom("a"), Nil))
+    let query_result: QueryResult = prove(new_prog, Cons(query_goal, Nil))
+    assert_success(query_result, "foo(a) should be provable via rule")
+
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Retract Tests
+// -----------------------------------------------------------------------------
+
+/// Test: retract removes a matching fact
+let test_retract_removes_fact: fn() -> void = fn() -> void {
+    // Start with foo(a). foo(b).
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("a"), Nil))))
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("b"), Nil))))
+
+    // retract(foo(a))
+    let retract_goal: Term = Compound("retract", Cons(
+        Compound("foo", Cons(Atom("a"), Nil)),
+        Nil
+    ))
+    let result: QueryResult = prove(prog, Cons(retract_goal, Nil))
+    assert_success(result, "retract(foo(a)) should succeed")
+
+    let new_prog: Program = get_result_program(result, prog)
+
+    // foo(a) should no longer be provable
+    let query_a: Term = Compound("foo", Cons(Atom("a"), Nil))
+    let result_a: QueryResult = prove(new_prog, Cons(query_a, Nil))
+    assert_failure(result_a, "foo(a) should fail after retract")
+
+    // foo(b) should still be provable
+    let query_b: Term = Compound("foo", Cons(Atom("b"), Nil))
+    let result_b: QueryResult = prove(new_prog, Cons(query_b, Nil))
+    assert_success(result_b, "foo(b) should still succeed after retract")
+
+    return
+}
+
+/// Test: retract fails when no matching clause
+let test_retract_fails_no_match: fn() -> void = fn() -> void {
+    // Start with foo(a).
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("a"), Nil))))
+
+    // retract(foo(b)) should fail
+    let retract_goal: Term = Compound("retract", Cons(
+        Compound("foo", Cons(Atom("b"), Nil)),
+        Nil
+    ))
+    let result: QueryResult = prove(prog, Cons(retract_goal, Nil))
+    assert_failure(result, "retract(foo(b)) should fail when foo(b) doesn't exist")
+
+    return
+}
+
+/// Test: retract with variable unifies
+let test_retract_with_variable: fn() -> void = fn() -> void {
+    // Start with foo(a). foo(b).
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("a"), Nil))))
+    prog = add_clause(prog, make_fact(Compound("foo", Cons(Atom("b"), Nil))))
+
+    // retract(foo(X)) should succeed and bind X
+    let retract_goal: Term = Compound("retract", Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Nil
+    ))
+    let result: QueryResult = prove(prog, Cons(retract_goal, Nil))
+    assert_success(result, "retract(foo(X)) should succeed")
+
+    // Should bind X to one of the values
+    match result {
+        SuccessWithProgram(subst, _) => {
+            let x_value: Term = apply(subst, Var("X"))
+            match x_value {
+                Atom(name) => {
+                    assert_true(name == "a" or name == "b", "X should be bound to a or b")
+                }
+                _ => { panic("X should be bound to an atom") }
+            }
+        }
+        _ => { panic("Expected SuccessWithProgram") }
+    }
+
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Error Cases
+// -----------------------------------------------------------------------------
+
+/// Test: assert with variable head fails
+let test_assert_variable_head_error: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+
+    // assert(X) should fail with error
+    let assert_goal: Term = Compound("assert", Cons(Var("X"), Nil))
+    let result: QueryResult = prove(prog, Cons(assert_goal, Nil))
+
+    match result {
+        Error(_) => { return }  // Expected
+        _ => { panic("assert(X) should produce an error") }
+    }
+}
+
+/// Test: assert with number head fails
+let test_assert_number_head_error: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+
+    // assert(42) should fail with error
+    let assert_goal: Term = Compound("assert", Cons(Num(42), Nil))
+    let result: QueryResult = prove(prog, Cons(assert_goal, Nil))
+
+    match result {
+        Error(_) => { return }  // Expected
+        _ => { panic("assert(42) should produce an error") }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Integration Tests
+// -----------------------------------------------------------------------------
+
+/// Test: multiple asserts and queries
+let test_multiple_asserts: fn() -> void = fn() -> void {
+    var prog: Program = empty_program()
+
+    // assert(likes(bob, pizza))
+    let assert1: Term = Compound("assert", Cons(
+        Compound("likes", Cons(Atom("bob"), Cons(Atom("pizza"), Nil))),
+        Nil
+    ))
+    let result1: QueryResult = prove(prog, Cons(assert1, Nil))
+    assert_success(result1, "First assert should succeed")
+    prog = get_result_program(result1, prog)
+
+    // assert(likes(bob, tacos))
+    let assert2: Term = Compound("assert", Cons(
+        Compound("likes", Cons(Atom("bob"), Cons(Atom("tacos"), Nil))),
+        Nil
+    ))
+    let result2: QueryResult = prove(prog, Cons(assert2, Nil))
+    assert_success(result2, "Second assert should succeed")
+    prog = get_result_program(result2, prog)
+
+    // Query likes(bob, X) should have solutions
+    let query: Term = Compound("likes", Cons(Atom("bob"), Cons(Var("X"), Nil)))
+    let (query_result, state): (QueryResult, SearchState) = prove_with_state(prog, Cons(query, Nil))
+    assert_success(query_result, "Query should succeed")
+
+    // Get next solution
+    let (next_result, _): (QueryResult, SearchState) = next_solution(prog, state)
+    assert_success(next_result, "Should have a second solution")
+
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test Runner
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running dynamic predicate tests...")
+
+    std.io.print("  test_assert_adds_fact... ")
+    test_assert_adds_fact()
+    std.io.println("OK")
+
+    std.io.print("  test_assertz_adds_at_end... ")
+    test_assertz_adds_at_end()
+    std.io.println("OK")
+
+    std.io.print("  test_asserta_adds_at_beginning... ")
+    test_asserta_adds_at_beginning()
+    std.io.println("OK")
+
+    std.io.print("  test_assert_rule... ")
+    test_assert_rule()
+    std.io.println("OK")
+
+    std.io.print("  test_retract_removes_fact... ")
+    test_retract_removes_fact()
+    std.io.println("OK")
+
+    std.io.print("  test_retract_fails_no_match... ")
+    test_retract_fails_no_match()
+    std.io.println("OK")
+
+    std.io.print("  test_retract_with_variable... ")
+    test_retract_with_variable()
+    std.io.println("OK")
+
+    std.io.print("  test_assert_variable_head_error... ")
+    test_assert_variable_head_error()
+    std.io.println("OK")
+
+    std.io.print("  test_assert_number_head_error... ")
+    test_assert_number_head_error()
+    std.io.println("OK")
+
+    std.io.print("  test_multiple_asserts... ")
+    test_multiple_asserts()
+    std.io.println("OK")
+
+    std.io.println("All dynamic predicate tests passed!")
+    return
+}

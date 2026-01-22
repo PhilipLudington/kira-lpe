@@ -8,6 +8,7 @@ module logic.builtins.control
 import logic.term
 import logic.substitution
 import logic.unify
+import logic.clause
 import logic.builtins.arithmetic
 import logic.builtins.lists
 import logic.builtins.meta
@@ -25,6 +26,8 @@ import logic.builtins.meta
 /// - Report an error (BError) - invalid usage
 /// - Cut (BCut) - prune choice points up to cut barrier
 /// - Create a disjunction (BDisjunction) - try left first, then right on backtrack
+/// - Modify the program (BModifyProgram) - for assert/retract
+/// - Retract with backtracking (BRetract) - for retract/1 with alternatives
 pub type BuiltinResult =
     | BSuccess(Goals, Substitution)   // Remaining goals and updated substitution
     | BFailure                        // Builtin failed, backtrack
@@ -32,6 +35,20 @@ pub type BuiltinResult =
     | BError(string)                  // Error occurred
     | BCut(Goals, Substitution)       // Cut: succeed and prune choice points to barrier
     | BDisjunction(Goals, Goals, Substitution)  // Disjunction: left goals, right goals, subst
+    | BModifyProgram(Goals, Substitution, ProgramModification)  // Program modification
+    | BRetract(Goals, Substitution, ProgramModification, List[RetractAlternative])  // Retract with alternatives
+
+/// Represents a modification to the program.
+pub type ProgramModification =
+    | AddClauseEnd(Clause)    // assert/assertz: add clause at end
+    | AddClauseStart(Clause)  // asserta: add clause at start
+    | RemoveClause(Clause)    // retract: remove this clause
+
+/// Alternative for retract backtracking.
+pub type RetractAlternative = {
+    clause: Clause,           // The clause that can be retracted
+    subst: Substitution       // Substitution after unifying with the pattern
+}
 
 /// Goals type alias (same as in resolve.ki)
 type Goals = List[Term]
