@@ -3,6 +3,32 @@
 // This module implements the core resolution algorithm for Prolog-style
 // logic programming. It uses SLD (Selective Linear Definite clause) resolution
 // with depth-first search and backtracking.
+//
+// Performance Characteristics:
+// ---------------------------
+// The resolution engine has been optimized for typical logic programming
+// workloads. Key optimizations include:
+//
+// 1. First-argument indexing (in program.ki)
+//    - matching_clauses() uses an index to skip irrelevant clauses
+//    - Dramatically reduces clause attempts for large programs
+//
+// 2. Iterative search loop
+//    - Uses an explicit choice point stack instead of call stack recursion
+//    - Avoids stack overflow for deep searches
+//
+// 3. Lazy clause lookup
+//    - Clauses are only fetched from the index when first needed
+//    - Backtracking reuses the remaining_clauses list
+//
+// 4. Early builtin dispatch
+//    - Builtin predicates are checked before clause lookup
+//    - Avoids index lookup for common operations like =, is, etc.
+//
+// Hot Paths:
+// - search() main loop - called on every goal
+// - resolve_step() - unification + variable renaming
+// - try_clauses_with_stack() - iterates through clause alternatives
 
 module logic.resolve
 

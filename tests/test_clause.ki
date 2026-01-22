@@ -539,6 +539,141 @@ let predicate_key_list_length: fn(List[PredicateKey]) -> i64 =
     }
 
 // -----------------------------------------------------------------------------
+// Test: First-Argument Indexing
+// -----------------------------------------------------------------------------
+
+let test_index_filters_by_first_arg_atom: fn() -> void = fn() -> void {
+    // Program with multiple parent facts with different first arguments
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let c2: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("liz"), Nil))))
+    let c3: Clause = make_fact(Compound("parent", Cons(Atom("alice"), Cons(Atom("bob"), Nil))))
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    // Query with specific first argument should only return matching clauses
+    let goal: Term = Compound("parent", Cons(Atom("tom"), Cons(Var("Y"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    // Should only find the two tom clauses, not the alice clause
+    assert(clause_list_length(matches) == 2, "Should find 2 clauses with tom as first arg")
+    return
+}
+
+let test_index_filters_by_first_arg_number: fn() -> void = fn() -> void {
+    // Program with facts that have numbers as first argument
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("fact", Cons(Num(1), Cons(Atom("a"), Nil))))
+    let c2: Clause = make_fact(Compound("fact", Cons(Num(2), Cons(Atom("b"), Nil))))
+    let c3: Clause = make_fact(Compound("fact", Cons(Num(1), Cons(Atom("c"), Nil))))
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    // Query for fact(1, X)
+    let goal: Term = Compound("fact", Cons(Num(1), Cons(Var("X"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 2, "Should find 2 clauses with 1 as first arg")
+    return
+}
+
+let test_index_var_goal_returns_all: fn() -> void = fn() -> void {
+    // When goal has variable first arg, should return all clauses
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let c2: Clause = make_fact(Compound("parent", Cons(Atom("alice"), Cons(Atom("bob"), Nil))))
+    let prog2: Program = add_clause(add_clause(prog, c1), c2)
+
+    // Query with variable first argument
+    let goal: Term = Compound("parent", Cons(Var("X"), Cons(Atom("bob"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 2, "Variable goal should return all clauses")
+    return
+}
+
+let test_index_includes_var_clauses: fn() -> void = fn() -> void {
+    // Clauses with variable first arg should match any specific goal
+    let prog: Program = empty_program()
+    // parent(X, child) - general clause with variable first arg
+    let c1: Clause = make_fact(Compound("parent", Cons(Var("X"), Cons(Atom("child"), Nil))))
+    // parent(tom, bob) - specific clause
+    let c2: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let prog2: Program = add_clause(add_clause(prog, c1), c2)
+
+    // Query for parent(tom, Y) should return both clauses
+    // because the variable-first-arg clause could match
+    let goal: Term = Compound("parent", Cons(Atom("tom"), Cons(Var("Y"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 2, "Should include variable-arg clause")
+    return
+}
+
+let test_index_compound_first_arg: fn() -> void = fn() -> void {
+    // Test indexing on compound first arguments
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("likes", Cons(Compound("person", Cons(Atom("tom"), Nil)), Cons(Atom("pizza"), Nil))))
+    let c2: Clause = make_fact(Compound("likes", Cons(Compound("person", Cons(Atom("bob"), Nil)), Cons(Atom("pasta"), Nil))))
+    let c3: Clause = make_fact(Compound("likes", Cons(Atom("tom"), Cons(Atom("coffee"), Nil))))
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    // Query for likes(person(X), Y) - should match compound-first-arg clauses
+    let goal: Term = Compound("likes", Cons(Compound("person", Cons(Var("X"), Nil)), Cons(Var("Y"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    // Should find the two person(...) clauses but not the tom atom clause
+    assert(clause_list_length(matches) == 2, "Should find 2 compound-arg clauses")
+    return
+}
+
+let test_index_preserves_order: fn() -> void = fn() -> void {
+    // Clauses should be returned in definition order
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact_at(
+        Compound("p", Cons(Atom("a"), Nil)),
+        make_clause_location(1, 1)
+    )
+    let c2: Clause = make_fact_at(
+        Compound("p", Cons(Atom("a"), Nil)),
+        make_clause_location(2, 1)
+    )
+    let c3: Clause = make_fact_at(
+        Compound("p", Cons(Atom("a"), Nil)),
+        make_clause_location(3, 1)
+    )
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    let goal: Term = Compound("p", Cons(Atom("a"), Nil))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    // Should have 3 clauses in order
+    assert(clause_list_length(matches) == 3, "Should find all 3 clauses")
+    // Verify order by checking locations
+    match matches {
+        Cons(first, Cons(second, Cons(third, Nil))) => {
+            assert(first.location.line == 1, "First clause should be line 1")
+            assert(second.location.line == 2, "Second clause should be line 2")
+            assert(third.location.line == 3, "Third clause should be line 3")
+        }
+        _ => { assert(false, "Should have exactly 3 clauses") }
+    }
+    return
+}
+
+let test_index_no_match: fn() -> void = fn() -> void {
+    // Query for non-existent first arg should return empty
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let prog2: Program = add_clause(prog, c1)
+
+    // Query for parent(alice, X) - no alice clauses exist
+    let goal: Term = Compound("parent", Cons(Atom("alice"), Cons(Var("X"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 0, "Should find no clauses for non-existent first arg")
+    return
+}
+
+// -----------------------------------------------------------------------------
 // Run All Tests
 // -----------------------------------------------------------------------------
 
@@ -599,6 +734,15 @@ pub effect fn run_all_tests() -> IO[void] {
     // Program string conversion tests
     test_program_to_string_empty()
     test_program_to_string_single()
+
+    // First-argument indexing tests
+    test_index_filters_by_first_arg_atom()
+    test_index_filters_by_first_arg_number()
+    test_index_var_goal_returns_all()
+    test_index_includes_var_clauses()
+    test_index_compound_first_arg()
+    test_index_preserves_order()
+    test_index_no_match()
 
     std.io.println("All clause and program tests passed!")
     return

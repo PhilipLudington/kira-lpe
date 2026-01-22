@@ -2,6 +2,28 @@
 //
 // A substitution maps variable names to terms. It represents the current
 // state of variable bindings during unification and resolution.
+//
+// Performance Characteristics:
+// ---------------------------
+// The substitution uses a simple list representation for clarity and
+// compatibility with Kira's pure functional style. Performance:
+//
+// | Operation | Complexity | Notes                                    |
+// |-----------|------------|------------------------------------------|
+// | bind      | O(1)       | Prepends to list                         |
+// | lookup    | O(n)       | Linear scan (iterative, not recursive)   |
+// | walk      | O(n*k)     | n=subst size, k=chain length             |
+// | apply     | O(n*m)     | n=subst size, m=term size                |
+// | compose   | O(n*m)     | n,m=substitution sizes                   |
+//
+// Without mutable hash maps, O(n) lookup is a fundamental limitation.
+// The implementation uses iterative loops to minimize stack usage.
+// Most recent bindings are at the front (good for typical access patterns).
+//
+// Future optimizations could include:
+// - Interning variable names to use integer keys
+// - Trie-based structure for variable names
+// - Trail-based backtracking (requires effect system support)
 
 module logic.substitution
 
