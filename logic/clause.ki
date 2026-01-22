@@ -1,0 +1,286 @@
+// logic/clause.ki - Clause Representation
+//
+// A clause is the fundamental unit of a logic program. It represents either
+// a fact (head with empty body) or a rule (head with non-empty body).
+
+module logic.clause
+
+import logic.term
+import logic.substitution
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// A clause represents a fact or rule in a logic program.
+///
+/// Fact: likes(alice, pizza).
+///   => Clause { head: Compound("likes", [Atom("alice"), Atom("pizza")]), body: Nil }
+///
+/// Rule: grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+///   => Clause {
+///        head: Compound("grandparent", [Var("X"), Var("Z")]),
+///        body: Cons(
+///          Compound("parent", [Var("X"), Var("Y")]),
+///          Cons(Compound("parent", [Var("Y"), Var("Z")]), Nil)
+///        )
+///      }
+pub type Clause = {
+    head: Term,           // The conclusion (must be Compound or Atom)
+    body: List[Term]      // The conditions (empty for facts)
+}
+
+// -----------------------------------------------------------------------------
+// Constructors
+// -----------------------------------------------------------------------------
+
+/// Create a fact (clause with empty body).
+pub let make_fact: fn(Term) -> Clause = fn(head: Term) -> Clause {
+    return Clause { head: head, body: Nil }
+}
+
+/// Create a rule (clause with non-empty body).
+pub let make_rule: fn(Term, List[Term]) -> Clause =
+    fn(head: Term, body: List[Term]) -> Clause {
+        return Clause { head: head, body: body }
+    }
+
+/// Create a clause (generic constructor).
+pub let make_clause: fn(Term, List[Term]) -> Clause =
+    fn(head: Term, body: List[Term]) -> Clause {
+        return Clause { head: head, body: body }
+    }
+
+// -----------------------------------------------------------------------------
+// Clause Inspection
+// -----------------------------------------------------------------------------
+
+/// Check if a clause is a fact (has empty body).
+pub let is_fact: fn(Clause) -> bool = fn(clause: Clause) -> bool {
+    match clause.body {
+        Nil => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if a clause is a rule (has non-empty body).
+pub let is_rule: fn(Clause) -> bool = fn(clause: Clause) -> bool {
+    match clause.body {
+        Nil => { return false }
+        _ => { return true }
+    }
+}
+
+/// Get the predicate name and arity from a clause head.
+/// Returns None if the head is not an atom or compound term.
+pub let clause_predicate: fn(Clause) -> Option[(string, i64)] =
+    fn(clause: Clause) -> Option[(string, i64)] {
+        return functor_arity(clause.head)
+    }
+
+// -----------------------------------------------------------------------------
+// Variable Operations
+// -----------------------------------------------------------------------------
+
+/// Collect all variable names that appear in a term.
+let collect_vars_term: fn(Term, List[string]) -> List[string] =
+    fn(term: Term, acc: List[string]) -> List[string] {
+        match term {
+            Var(name) => {
+                if string_in_list(name, acc) {
+                    return acc
+                }
+                return Cons(name, acc)
+            }
+            Atom(_) => {
+                return acc
+            }
+            Num(_) => {
+                return acc
+            }
+            Compound(_, args) => {
+                return collect_vars_list(args, acc)
+            }
+        }
+    }
+
+/// Collect all variable names from a list of terms.
+let collect_vars_list: fn(List[Term], List[string]) -> List[string] =
+    fn(terms: List[Term], acc: List[string]) -> List[string] {
+        match terms {
+            Nil => {
+                return acc
+            }
+            Cons(head, tail) => {
+                let new_acc: List[string] = collect_vars_term(head, acc)
+                return collect_vars_list(tail, new_acc)
+            }
+        }
+    }
+
+/// Get all variables in a clause (head and body).
+pub let clause_vars: fn(Clause) -> List[string] = fn(clause: Clause) -> List[string] {
+    let head_vars: List[string] = collect_vars_term(clause.head, Nil)
+    return collect_vars_list(clause.body, head_vars)
+}
+
+// -----------------------------------------------------------------------------
+// Variable Renaming
+// -----------------------------------------------------------------------------
+
+/// Rename a single term's variables using a suffix.
+let rename_term: fn(Term, string) -> Term = fn(term: Term, suffix: string) -> Term {
+    match term {
+        Var(name) => {
+            return Var(name + suffix)
+        }
+        Atom(_) => {
+            return term
+        }
+        Num(_) => {
+            return term
+        }
+        Compound(functor, args) => {
+            let new_args: List[Term] = rename_term_list(args, suffix)
+            return Compound(functor, new_args)
+        }
+    }
+}
+
+/// Rename variables in a list of terms.
+let rename_term_list: fn(List[Term], string) -> List[Term] =
+    fn(terms: List[Term], suffix: string) -> List[Term] {
+        match terms {
+            Nil => {
+                return Nil
+            }
+            Cons(head, tail) => {
+                let new_head: Term = rename_term(head, suffix)
+                let new_tail: List[Term] = rename_term_list(tail, suffix)
+                return Cons(new_head, new_tail)
+            }
+        }
+    }
+
+/// Rename all variables in a clause to avoid name capture during resolution.
+/// Uses a counter to generate unique suffixes like _1, _2, etc.
+/// Returns the renamed clause and the next counter value.
+///
+/// Example:
+///   rename_variables(parent(X, Y) :- ..., 5)
+///   => (parent(X_5, Y_5) :- ..., 6)
+pub let rename_variables: fn(Clause, i64) -> (Clause, i64) =
+    fn(clause: Clause, counter: i64) -> (Clause, i64) {
+        let suffix: string = "_" + int_to_string(counter)
+        let new_head: Term = rename_term(clause.head, suffix)
+        let new_body: List[Term] = rename_term_list(clause.body, suffix)
+        let new_clause: Clause = Clause { head: new_head, body: new_body }
+        return (new_clause, counter + 1)
+    }
+
+// -----------------------------------------------------------------------------
+// String Conversion
+// -----------------------------------------------------------------------------
+
+/// Convert a clause to its string representation.
+pub let clause_to_string: fn(Clause) -> string = fn(clause: Clause) -> string {
+    let head_str: string = term_to_string(clause.head)
+    match clause.body {
+        Nil => {
+            // Fact
+            return head_str + "."
+        }
+        _ => {
+            // Rule
+            let body_str: string = goals_to_string(clause.body)
+            return head_str + " :- " + body_str + "."
+        }
+    }
+}
+
+/// Convert a list of goals to comma-separated string.
+let goals_to_string: fn(List[Term]) -> string = fn(goals: List[Term]) -> string {
+    match goals {
+        Nil => {
+            return ""
+        }
+        Cons(head, Nil) => {
+            return term_to_string(head)
+        }
+        Cons(head, tail) => {
+            return term_to_string(head) + ", " + goals_to_string(tail)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Check if a string is in a list of strings.
+let string_in_list: fn(string, List[string]) -> bool =
+    fn(s: string, lst: List[string]) -> bool {
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => {
+                    return false
+                }
+                Cons(head, tail) => {
+                    if head == s {
+                        return true
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}

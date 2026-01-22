@@ -31,14 +31,14 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests: identical terms, variable binding, compound terms, failure cases, occurs check
 
 ### 1.4 Clause and Program (`logic/clause.ki`, `logic/program.ki`)
-- [ ] Define `Clause` record with `head` and `body`
-- [ ] Define `PredicateKey` record with `name` and `arity`
-- [ ] Define `Program` record with clause list
-- [ ] Implement `empty_program` constructor
-- [ ] Implement `add_clause` to extend program
-- [ ] Implement `matching_clauses` to find clauses by predicate
-- [ ] Implement `rename_variables` for fresh variable generation
-- [ ] Write tests for clause operations
+- [x] Define `Clause` record with `head` and `body`
+- [x] Define `PredicateKey` record with `name` and `arity`
+- [x] Define `Program` record with clause list
+- [x] Implement `empty_program` constructor
+- [x] Implement `add_clause` to extend program
+- [x] Implement `matching_clauses` to find clauses by predicate
+- [x] Implement `rename_variables` for fresh variable generation
+- [x] Write tests for clause operations
 
 ### 1.5 Resolution (`logic/resolve.ki`)
 - [ ] Define `Goal` type alias

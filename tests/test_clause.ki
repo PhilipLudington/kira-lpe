@@ -1,0 +1,605 @@
+// tests/test_clause.ki - Tests for Clause and Program modules
+//
+// Tests cover: clause construction, inspection, variable operations,
+// renaming, program operations, and clause matching.
+
+module tests.test_clause
+
+import logic.term
+import logic.clause
+import logic.program
+
+// -----------------------------------------------------------------------------
+// Test: Clause Construction
+// -----------------------------------------------------------------------------
+
+let test_make_fact: fn() -> void = fn() -> void {
+    // likes(alice, pizza).
+    let head: Term = Compound("likes", Cons(Atom("alice"), Cons(Atom("pizza"), Nil)))
+    let fact: Clause = make_fact(head)
+
+    assert(term_equals(fact.head, head), "Fact head should match")
+    match fact.body {
+        Nil => { return }
+        _ => { assert(false, "Fact body should be empty") }
+    }
+    return
+}
+
+let test_make_rule: fn() -> void = fn() -> void {
+    // grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+    let head: Term = Compound("grandparent", Cons(Var("X"), Cons(Var("Z"), Nil)))
+    let goal1: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let goal2: Term = Compound("parent", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let body: List[Term] = Cons(goal1, Cons(goal2, Nil))
+
+    let rule: Clause = make_rule(head, body)
+
+    assert(term_equals(rule.head, head), "Rule head should match")
+    match rule.body {
+        Cons(g1, Cons(g2, Nil)) => {
+            assert(term_equals(g1, goal1), "First goal should match")
+            assert(term_equals(g2, goal2), "Second goal should match")
+        }
+        _ => { assert(false, "Rule body should have two goals") }
+    }
+    return
+}
+
+let test_make_clause: fn() -> void = fn() -> void {
+    let head: Term = Atom("fact")
+    let clause: Clause = make_clause(head, Nil)
+
+    assert(term_equals(clause.head, head), "Clause head should match")
+    match clause.body {
+        Nil => { return }
+        _ => { assert(false, "Clause body should be empty") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Clause Inspection
+// -----------------------------------------------------------------------------
+
+let test_is_fact_true: fn() -> void = fn() -> void {
+    let fact: Clause = make_fact(Atom("hello"))
+    assert(is_fact(fact), "Fact should be recognized as fact")
+    return
+}
+
+let test_is_fact_false: fn() -> void = fn() -> void {
+    let rule: Clause = make_rule(Atom("a"), Cons(Atom("b"), Nil))
+    assert(not is_fact(rule), "Rule should not be recognized as fact")
+    return
+}
+
+let test_is_rule_true: fn() -> void = fn() -> void {
+    let rule: Clause = make_rule(Atom("a"), Cons(Atom("b"), Nil))
+    assert(is_rule(rule), "Rule should be recognized as rule")
+    return
+}
+
+let test_is_rule_false: fn() -> void = fn() -> void {
+    let fact: Clause = make_fact(Atom("hello"))
+    assert(not is_rule(fact), "Fact should not be recognized as rule")
+    return
+}
+
+let test_clause_predicate_atom: fn() -> void = fn() -> void {
+    let fact: Clause = make_fact(Atom("hello"))
+    match clause_predicate(fact) {
+        Some((name, arity)) => {
+            assert(name == "hello", "Predicate name should be hello")
+            assert(arity == 0, "Atom arity should be 0")
+        }
+        None => { assert(false, "Should get predicate from atom head") }
+    }
+    return
+}
+
+let test_clause_predicate_compound: fn() -> void = fn() -> void {
+    let head: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let fact: Clause = make_fact(head)
+    match clause_predicate(fact) {
+        Some((name, arity)) => {
+            assert(name == "parent", "Predicate name should be parent")
+            assert(arity == 2, "Compound arity should be 2")
+        }
+        None => { assert(false, "Should get predicate from compound head") }
+    }
+    return
+}
+
+let test_clause_predicate_var_head: fn() -> void = fn() -> void {
+    // This is unusual but we should handle it
+    let clause: Clause = make_fact(Var("X"))
+    match clause_predicate(clause) {
+        None => { return }
+        Some(_) => { assert(false, "Variable head should have no predicate") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Variable Collection
+// -----------------------------------------------------------------------------
+
+let test_clause_vars_fact: fn() -> void = fn() -> void {
+    // likes(X, Y)
+    let head: Term = Compound("likes", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let fact: Clause = make_fact(head)
+    let vars: List[string] = clause_vars(fact)
+
+    assert(string_list_contains(vars, "X"), "Should contain X")
+    assert(string_list_contains(vars, "Y"), "Should contain Y")
+    assert(string_list_length(vars) == 2, "Should have 2 variables")
+    return
+}
+
+let test_clause_vars_rule: fn() -> void = fn() -> void {
+    // grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+    let head: Term = Compound("grandparent", Cons(Var("X"), Cons(Var("Z"), Nil)))
+    let goal1: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let goal2: Term = Compound("parent", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let body: List[Term] = Cons(goal1, Cons(goal2, Nil))
+    let rule: Clause = make_rule(head, body)
+    let vars: List[string] = clause_vars(rule)
+
+    assert(string_list_contains(vars, "X"), "Should contain X")
+    assert(string_list_contains(vars, "Y"), "Should contain Y")
+    assert(string_list_contains(vars, "Z"), "Should contain Z")
+    assert(string_list_length(vars) == 3, "Should have 3 unique variables")
+    return
+}
+
+let test_clause_vars_no_vars: fn() -> void = fn() -> void {
+    // likes(alice, pizza).
+    let head: Term = Compound("likes", Cons(Atom("alice"), Cons(Atom("pizza"), Nil)))
+    let fact: Clause = make_fact(head)
+    let vars: List[string] = clause_vars(fact)
+
+    assert(string_list_length(vars) == 0, "Should have no variables")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Variable Renaming
+// -----------------------------------------------------------------------------
+
+let test_rename_variables_fact: fn() -> void = fn() -> void {
+    // parent(X, Y) renamed with counter 3 should become parent(X_3, Y_3)
+    let head: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let fact: Clause = make_fact(head)
+
+    let (renamed, new_counter): (Clause, i64) = rename_variables(fact, 3)
+
+    assert(new_counter == 4, "Counter should increment")
+
+    let expected_head: Term = Compound("parent", Cons(Var("X_3"), Cons(Var("Y_3"), Nil)))
+    assert(term_equals(renamed.head, expected_head), "Variables should be renamed with suffix")
+    return
+}
+
+let test_rename_variables_rule: fn() -> void = fn() -> void {
+    // a(X) :- b(X, Y) renamed with counter 1
+    let head: Term = Compound("a", Cons(Var("X"), Nil))
+    let goal: Term = Compound("b", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let rule: Clause = make_rule(head, Cons(goal, Nil))
+
+    let (renamed, new_counter): (Clause, i64) = rename_variables(rule, 1)
+
+    assert(new_counter == 2, "Counter should increment")
+
+    let expected_head: Term = Compound("a", Cons(Var("X_1"), Nil))
+    let expected_goal: Term = Compound("b", Cons(Var("X_1"), Cons(Var("Y_1"), Nil)))
+
+    assert(term_equals(renamed.head, expected_head), "Head variables should be renamed")
+    match renamed.body {
+        Cons(g, Nil) => {
+            assert(term_equals(g, expected_goal), "Body variables should be renamed")
+        }
+        _ => { assert(false, "Body should have one goal") }
+    }
+    return
+}
+
+let test_rename_variables_preserves_atoms: fn() -> void = fn() -> void {
+    // likes(alice, X) - alice should not be renamed
+    let head: Term = Compound("likes", Cons(Atom("alice"), Cons(Var("X"), Nil)))
+    let fact: Clause = make_fact(head)
+
+    let (renamed, _): (Clause, i64) = rename_variables(fact, 5)
+
+    let expected: Term = Compound("likes", Cons(Atom("alice"), Cons(Var("X_5"), Nil)))
+    assert(term_equals(renamed.head, expected), "Atoms should not be renamed")
+    return
+}
+
+let test_rename_variables_preserves_numbers: fn() -> void = fn() -> void {
+    // add(X, 5, Y)
+    let head: Term = Compound("add", Cons(Var("X"), Cons(Num(5), Cons(Var("Y"), Nil))))
+    let fact: Clause = make_fact(head)
+
+    let (renamed, _): (Clause, i64) = rename_variables(fact, 2)
+
+    let expected: Term = Compound("add", Cons(Var("X_2"), Cons(Num(5), Cons(Var("Y_2"), Nil))))
+    assert(term_equals(renamed.head, expected), "Numbers should not be renamed")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Clause String Conversion
+// -----------------------------------------------------------------------------
+
+let test_clause_to_string_fact: fn() -> void = fn() -> void {
+    let head: Term = Compound("likes", Cons(Atom("alice"), Cons(Atom("pizza"), Nil)))
+    let fact: Clause = make_fact(head)
+    let s: string = clause_to_string(fact)
+
+    assert(s == "likes(alice, pizza).", "Fact string should be correct")
+    return
+}
+
+let test_clause_to_string_atom_fact: fn() -> void = fn() -> void {
+    let fact: Clause = make_fact(Atom("true"))
+    let s: string = clause_to_string(fact)
+
+    assert(s == "true.", "Atom fact string should be correct")
+    return
+}
+
+let test_clause_to_string_rule: fn() -> void = fn() -> void {
+    let head: Term = Compound("a", Cons(Var("X"), Nil))
+    let goal: Term = Compound("b", Cons(Var("X"), Nil))
+    let rule: Clause = make_rule(head, Cons(goal, Nil))
+    let s: string = clause_to_string(rule)
+
+    assert(s == "a(X) :- b(X).", "Rule string should be correct")
+    return
+}
+
+let test_clause_to_string_multi_goal_rule: fn() -> void = fn() -> void {
+    let head: Term = Compound("gp", Cons(Var("X"), Cons(Var("Z"), Nil)))
+    let g1: Term = Compound("p", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let g2: Term = Compound("p", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let rule: Clause = make_rule(head, Cons(g1, Cons(g2, Nil)))
+    let s: string = clause_to_string(rule)
+
+    assert(s == "gp(X, Z) :- p(X, Y), p(Y, Z).", "Multi-goal rule string should be correct")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Program Construction
+// -----------------------------------------------------------------------------
+
+let test_empty_program: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    assert(is_empty_program(prog), "New program should be empty")
+    assert(clause_count(prog) == 0, "Empty program should have 0 clauses")
+    return
+}
+
+let test_add_clause: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let clause: Clause = make_fact(Atom("hello"))
+    let prog2: Program = add_clause(prog, clause)
+
+    assert(not is_empty_program(prog2), "Program should not be empty after adding")
+    assert(clause_count(prog2) == 1, "Program should have 1 clause")
+    return
+}
+
+let test_add_multiple_clauses: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Atom("a"))
+    let c2: Clause = make_fact(Atom("b"))
+    let c3: Clause = make_fact(Atom("c"))
+
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    assert(clause_count(prog2) == 3, "Program should have 3 clauses")
+    return
+}
+
+let test_add_clause_first: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Atom("first"))
+    let c2: Clause = make_fact(Atom("second"))
+
+    let prog2: Program = add_clause(prog, c1)
+    let prog3: Program = add_clause_first(prog2, c2)
+
+    // The first clause tried should now be c2
+    match prog3.clauses {
+        Cons(first, _) => {
+            assert(term_equals(first.head, Atom("second")), "First clause should be 'second'")
+        }
+        _ => { assert(false, "Program should have clauses") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Clause Matching
+// -----------------------------------------------------------------------------
+
+let test_matching_clauses_empty_program: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let goal: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog, goal)
+
+    match matches {
+        Nil => { return }
+        _ => { assert(false, "Empty program should have no matches") }
+    }
+    return
+}
+
+let test_matching_clauses_single_match: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let c2: Clause = make_fact(Compound("likes", Cons(Atom("tom"), Cons(Atom("pizza"), Nil))))
+    let prog2: Program = add_clause(add_clause(prog, c1), c2)
+
+    let goal: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 1, "Should find one matching clause")
+    return
+}
+
+let test_matching_clauses_multiple_matches: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let c2: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("liz"), Nil))))
+    let c3: Clause = make_fact(Compound("likes", Cons(Atom("tom"), Cons(Atom("pizza"), Nil))))
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    let goal: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 2, "Should find two matching clauses")
+    return
+}
+
+let test_matching_clauses_arity_mismatch: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("foo", Cons(Atom("a"), Nil)))  // foo/1
+    let c2: Clause = make_fact(Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil))))  // foo/2
+    let prog2: Program = add_clause(add_clause(prog, c1), c2)
+
+    let goal: Term = Compound("foo", Cons(Var("X"), Nil))  // foo/1
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 1, "Should only match foo/1")
+    return
+}
+
+let test_matching_clauses_atom_goal: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Atom("true"))
+    let c2: Clause = make_fact(Atom("false"))
+    let prog2: Program = add_clause(add_clause(prog, c1), c2)
+
+    let goal: Term = Atom("true")
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    assert(clause_list_length(matches) == 1, "Should match atom clause")
+    return
+}
+
+let test_matching_clauses_var_goal: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Atom("hello"))
+    let prog2: Program = add_clause(prog, c1)
+
+    // Variable goal shouldn't match anything (can't determine predicate)
+    let goal: Term = Var("X")
+    let matches: List[Clause] = matching_clauses(prog2, goal)
+
+    match matches {
+        Nil => { return }
+        _ => { assert(false, "Variable goal should not match") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Predicate Key Operations
+// -----------------------------------------------------------------------------
+
+let test_make_predicate_key: fn() -> void = fn() -> void {
+    let key: PredicateKey = make_predicate_key("parent", 2)
+    assert(key.name == "parent", "Key name should be parent")
+    assert(key.arity == 2, "Key arity should be 2")
+    return
+}
+
+let test_predicate_key_to_string: fn() -> void = fn() -> void {
+    let key: PredicateKey = make_predicate_key("likes", 2)
+    let s: string = predicate_key_to_string(key)
+    assert(s == "likes/2", "Predicate key string should be likes/2")
+    return
+}
+
+let test_clauses_for_predicate: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let c2: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("liz"), Nil))))
+    let c3: Clause = make_fact(Compound("likes", Cons(Atom("tom"), Cons(Atom("pizza"), Nil))))
+    let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
+
+    let key: PredicateKey = make_predicate_key("parent", 2)
+    let matches: List[Clause] = clauses_for_predicate(prog2, key)
+
+    assert(clause_list_length(matches) == 2, "Should find 2 parent/2 clauses")
+    return
+}
+
+let test_all_predicates: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c1: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))))
+    let c2: Clause = make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("liz"), Nil))))
+    let c3: Clause = make_fact(Compound("likes", Cons(Atom("tom"), Cons(Atom("pizza"), Nil))))
+    let c4: Clause = make_fact(Atom("true"))
+    let prog2: Program = add_clause(add_clause(add_clause(add_clause(prog, c1), c2), c3), c4)
+
+    let preds: List[PredicateKey] = all_predicates(prog2)
+
+    assert(predicate_key_list_length(preds) == 3, "Should have 3 unique predicates")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Program String Conversion
+// -----------------------------------------------------------------------------
+
+let test_program_to_string_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let s: string = program_to_string(prog)
+    assert(s == "", "Empty program string should be empty")
+    return
+}
+
+let test_program_to_string_single: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let c: Clause = make_fact(Atom("hello"))
+    let prog2: Program = add_clause(prog, c)
+    let s: string = program_to_string(prog2)
+    assert(s == "hello.", "Single clause program string")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions for Tests
+// -----------------------------------------------------------------------------
+
+let string_list_contains: fn(List[string], string) -> bool =
+    fn(lst: List[string], s: string) -> bool {
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => { return false }
+                Cons(head, tail) => {
+                    if head == s {
+                        return true
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+let string_list_length: fn(List[string]) -> i64 = fn(lst: List[string]) -> i64 {
+    var count: i64 = 0
+    var current: List[string] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, tail) => {
+                count = count + 1
+                current = tail
+            }
+        }
+    }
+    return count
+}
+
+let clause_list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
+    var count: i64 = 0
+    var current: List[Clause] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, tail) => {
+                count = count + 1
+                current = tail
+            }
+        }
+    }
+    return count
+}
+
+let predicate_key_list_length: fn(List[PredicateKey]) -> i64 =
+    fn(lst: List[PredicateKey]) -> i64 {
+        var count: i64 = 0
+        var current: List[PredicateKey] = lst
+        loop {
+            match current {
+                Nil => { break }
+                Cons(_, tail) => {
+                    count = count + 1
+                    current = tail
+                }
+            }
+        }
+        return count
+    }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running clause and program tests...")
+
+    // Clause construction tests
+    test_make_fact()
+    test_make_rule()
+    test_make_clause()
+
+    // Clause inspection tests
+    test_is_fact_true()
+    test_is_fact_false()
+    test_is_rule_true()
+    test_is_rule_false()
+    test_clause_predicate_atom()
+    test_clause_predicate_compound()
+    test_clause_predicate_var_head()
+
+    // Variable collection tests
+    test_clause_vars_fact()
+    test_clause_vars_rule()
+    test_clause_vars_no_vars()
+
+    // Variable renaming tests
+    test_rename_variables_fact()
+    test_rename_variables_rule()
+    test_rename_variables_preserves_atoms()
+    test_rename_variables_preserves_numbers()
+
+    // Clause string conversion tests
+    test_clause_to_string_fact()
+    test_clause_to_string_atom_fact()
+    test_clause_to_string_rule()
+    test_clause_to_string_multi_goal_rule()
+
+    // Program construction tests
+    test_empty_program()
+    test_add_clause()
+    test_add_multiple_clauses()
+    test_add_clause_first()
+
+    // Clause matching tests
+    test_matching_clauses_empty_program()
+    test_matching_clauses_single_match()
+    test_matching_clauses_multiple_matches()
+    test_matching_clauses_arity_mismatch()
+    test_matching_clauses_atom_goal()
+    test_matching_clauses_var_goal()
+
+    // Predicate key tests
+    test_make_predicate_key()
+    test_predicate_key_to_string()
+    test_clauses_for_predicate()
+    test_all_predicates()
+
+    // Program string conversion tests
+    test_program_to_string_empty()
+    test_program_to_string_single()
+
+    std.io.println("All clause and program tests passed!")
+    return
+}

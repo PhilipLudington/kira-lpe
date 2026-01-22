@@ -1,0 +1,298 @@
+// logic/program.ki - Program (Knowledge Base)
+//
+// A program is a collection of clauses that forms the knowledge base.
+// It provides operations to add clauses and find matching clauses for goals.
+
+module logic.program
+
+import logic.term
+import logic.clause
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// A predicate key uniquely identifies a predicate by name and arity.
+pub type PredicateKey = {
+    name: string,
+    arity: i64
+}
+
+/// A program is a collection of clauses.
+/// Clauses are stored in order of definition (first defined = first tried).
+pub type Program = {
+    clauses: List[Clause]
+    // Future: Add index for faster clause lookup by predicate
+}
+
+// -----------------------------------------------------------------------------
+// Constructors
+// -----------------------------------------------------------------------------
+
+/// Create an empty program with no clauses.
+pub let empty_program: fn() -> Program = fn() -> Program {
+    return Program { clauses: Nil }
+}
+
+/// Create a program from a list of clauses.
+pub let make_program: fn(List[Clause]) -> Program =
+    fn(clauses: List[Clause]) -> Program {
+        return Program { clauses: clauses }
+    }
+
+/// Create a predicate key.
+pub let make_predicate_key: fn(string, i64) -> PredicateKey =
+    fn(name: string, arity: i64) -> PredicateKey {
+        return PredicateKey { name: name, arity: arity }
+    }
+
+// -----------------------------------------------------------------------------
+// Program Operations
+// -----------------------------------------------------------------------------
+
+/// Add a clause to the end of the program.
+/// Clauses are tried in order, so later clauses are tried after earlier ones.
+pub let add_clause: fn(Program, Clause) -> Program =
+    fn(program: Program, clause: Clause) -> Program {
+        let new_clauses: List[Clause] = append_clause(program.clauses, clause)
+        return Program { clauses: new_clauses }
+    }
+
+/// Add a clause to the beginning of the program.
+/// This clause will be tried before existing clauses.
+pub let add_clause_first: fn(Program, Clause) -> Program =
+    fn(program: Program, clause: Clause) -> Program {
+        return Program { clauses: Cons(clause, program.clauses) }
+    }
+
+/// Get the number of clauses in the program.
+pub let clause_count: fn(Program) -> i64 = fn(program: Program) -> i64 {
+    return list_length(program.clauses)
+}
+
+/// Check if the program is empty.
+pub let is_empty_program: fn(Program) -> bool = fn(program: Program) -> bool {
+    match program.clauses {
+        Nil => { return true }
+        _ => { return false }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Clause Matching
+// -----------------------------------------------------------------------------
+
+/// Find all clauses whose head could potentially match a goal.
+/// A clause matches if it has the same predicate name and arity as the goal.
+///
+/// This does NOT perform unification - it just filters by predicate signature.
+/// Actual unification is done during resolution.
+///
+/// Example:
+///   Program: [parent(tom, bob), parent(tom, liz), likes(tom, pizza)]
+///   Goal: parent(X, Y)
+///   Result: [parent(tom, bob), parent(tom, liz)]
+pub let matching_clauses: fn(Program, Term) -> List[Clause] =
+    fn(program: Program, goal: Term) -> List[Clause] {
+        match functor_arity(goal) {
+            None => {
+                // Variables or numbers can't match clause heads
+                return Nil
+            }
+            Some((goal_name, goal_arity)) => {
+                return filter_matching(program.clauses, goal_name, goal_arity)
+            }
+        }
+    }
+
+/// Filter clauses that have matching name and arity.
+let filter_matching: fn(List[Clause], string, i64) -> List[Clause] =
+    fn(clauses: List[Clause], name: string, arity: i64) -> List[Clause] {
+        match clauses {
+            Nil => {
+                return Nil
+            }
+            Cons(clause, rest) => {
+                let rest_matching: List[Clause] = filter_matching(rest, name, arity)
+                match clause_predicate(clause) {
+                    None => {
+                        // Skip malformed clauses
+                        return rest_matching
+                    }
+                    Some((clause_name, clause_arity)) => {
+                        if clause_name == name and clause_arity == arity {
+                            return Cons(clause, rest_matching)
+                        }
+                        return rest_matching
+                    }
+                }
+            }
+        }
+    }
+
+/// Get all clauses for a specific predicate (by key).
+pub let clauses_for_predicate: fn(Program, PredicateKey) -> List[Clause] =
+    fn(program: Program, key: PredicateKey) -> List[Clause] {
+        return filter_matching(program.clauses, key.name, key.arity)
+    }
+
+/// Get all unique predicate keys in the program.
+pub let all_predicates: fn(Program) -> List[PredicateKey] =
+    fn(program: Program) -> List[PredicateKey] {
+        return collect_predicates(program.clauses, Nil)
+    }
+
+/// Collect unique predicate keys from clauses.
+let collect_predicates: fn(List[Clause], List[PredicateKey]) -> List[PredicateKey] =
+    fn(clauses: List[Clause], acc: List[PredicateKey]) -> List[PredicateKey] {
+        match clauses {
+            Nil => {
+                return acc
+            }
+            Cons(clause, rest) => {
+                match clause_predicate(clause) {
+                    None => {
+                        return collect_predicates(rest, acc)
+                    }
+                    Some((name, arity)) => {
+                        let key: PredicateKey = PredicateKey { name: name, arity: arity }
+                        if predicate_key_in_list(key, acc) {
+                            return collect_predicates(rest, acc)
+                        }
+                        return collect_predicates(rest, Cons(key, acc))
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// String Conversion
+// -----------------------------------------------------------------------------
+
+/// Convert a program to its string representation.
+pub let program_to_string: fn(Program) -> string = fn(program: Program) -> string {
+    return clauses_to_string(program.clauses)
+}
+
+/// Convert a list of clauses to string with newlines.
+let clauses_to_string: fn(List[Clause]) -> string = fn(clauses: List[Clause]) -> string {
+    match clauses {
+        Nil => {
+            return ""
+        }
+        Cons(clause, Nil) => {
+            return clause_to_string(clause)
+        }
+        Cons(clause, rest) => {
+            return clause_to_string(clause) + "\n" + clauses_to_string(rest)
+        }
+    }
+}
+
+/// Convert a predicate key to string (name/arity format).
+pub let predicate_key_to_string: fn(PredicateKey) -> string =
+    fn(key: PredicateKey) -> string {
+        return key.name + "/" + int_to_string(key.arity)
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Append a clause to the end of a clause list.
+let append_clause: fn(List[Clause], Clause) -> List[Clause] =
+    fn(clauses: List[Clause], clause: Clause) -> List[Clause] {
+        match clauses {
+            Nil => {
+                return Cons(clause, Nil)
+            }
+            Cons(head, tail) => {
+                return Cons(head, append_clause(tail, clause))
+            }
+        }
+    }
+
+/// Check if a predicate key is in a list of keys.
+let predicate_key_in_list: fn(PredicateKey, List[PredicateKey]) -> bool =
+    fn(key: PredicateKey, keys: List[PredicateKey]) -> bool {
+        var current: List[PredicateKey] = keys
+        loop {
+            match current {
+                Nil => {
+                    return false
+                }
+                Cons(head, tail) => {
+                    if head.name == key.name and head.arity == key.arity {
+                        return true
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
