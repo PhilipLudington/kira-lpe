@@ -86,12 +86,12 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests: atoms, variables, compounds, lists, clauses, operators
 
 ### 2.3 Pretty Printer (`logic/printer.ki`)
-- [ ] Implement `term_to_string` with proper formatting
-- [ ] Handle list pretty-printing: `[1, 2, 3]` not `.(1, .(2, ...))`
-- [ ] Handle operator syntax: `X + Y` not `+(X, Y)`
-- [ ] Implement `clause_to_string`
-- [ ] Implement `substitution_to_string` (for user variables only)
-- [ ] Write tests for output formatting
+- [x] Implement `term_to_string` with proper formatting
+- [x] Handle list pretty-printing: `[1, 2, 3]` not `.(1, .(2, ...))`
+- [x] Handle operator syntax: `X + Y` not `+(X, Y)`
+- [x] Implement `clause_to_string`
+- [x] Implement `substitution_to_string` (for user variables only)
+- [x] Write tests for output formatting
 
 ### 2.4 File Loading (`logic/loader.ki`)
 - [ ] Implement `load_file` effect function

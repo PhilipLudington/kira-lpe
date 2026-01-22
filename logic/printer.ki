@@ -1,0 +1,577 @@
+// logic/printer.ki - Pretty Printer for Logic Terms
+//
+// Provides user-friendly string representations of terms, clauses, and
+// substitutions. Handles operator syntax (X + Y instead of +(X, Y)),
+// proper list notation ([1, 2, 3] instead of .(1, .(2, .(3, [])))),
+// and filters substitutions to show only user-defined variables.
+
+module logic.printer
+
+import logic.term
+import logic.clause
+import logic.substitution
+
+// -----------------------------------------------------------------------------
+// Operator Precedence
+// -----------------------------------------------------------------------------
+
+/// Get operator precedence (higher = binds tighter).
+/// Returns 0 for non-operators.
+/// Matches the parser's operator precedence for consistency.
+let operator_precedence: fn(string) -> i64 = fn(op: string) -> i64 {
+    match op {
+        // Comparison operators (low precedence)
+        "=" => { return 700 }
+        "\\=" => { return 700 }
+        "==" => { return 700 }
+        "\\==" => { return 700 }
+        "@<" => { return 700 }
+        "@>" => { return 700 }
+        "@=<" => { return 700 }
+        "@>=" => { return 700 }
+        "=.." => { return 700 }
+        "is" => { return 700 }
+        "<" => { return 700 }
+        ">" => { return 700 }
+        "=<" => { return 700 }
+        ">=" => { return 700 }
+        "=:=" => { return 700 }
+        "=\\=" => { return 700 }
+
+        // Module qualification (medium-high)
+        ":" => { return 600 }
+
+        // Arithmetic (medium precedence)
+        "+" => { return 500 }
+        "-" => { return 500 }
+        "*" => { return 400 }
+        "/" => { return 400 }
+        "//" => { return 400 }
+        "mod" => { return 400 }
+        "rem" => { return 400 }
+
+        // Power (high precedence, binds tightly)
+        "^" => { return 200 }
+
+        _ => { return 0 }
+    }
+}
+
+/// Check if a string is a known binary operator.
+let is_binary_operator: fn(string) -> bool = fn(op: string) -> bool {
+    return operator_precedence(op) > 0
+}
+
+// -----------------------------------------------------------------------------
+// Term Pretty Printing
+// -----------------------------------------------------------------------------
+
+/// Convert a term to its pretty-printed string representation.
+/// - Lists are displayed in [a, b, c] notation
+/// - Binary operators use infix syntax: X + Y
+/// - Other compounds use functor(args) notation
+pub let term_to_string: fn(Term) -> string = fn(t: Term) -> string {
+    return term_to_string_prec(t, 0)
+}
+
+/// Convert a term to string with precedence context for proper parenthesization.
+/// The parent_prec parameter indicates the precedence of the enclosing operator.
+/// If the term's operator has lower precedence (higher number), parentheses are needed.
+let term_to_string_prec: fn(Term, i64) -> string = fn(t: Term, parent_prec: i64) -> string {
+    match t {
+        Var(name) => {
+            return name
+        }
+        Atom(name) => {
+            return name
+        }
+        Num(n) => {
+            return int_to_string(n)
+        }
+        Compound(functor, args) => {
+            // Check if this is a list
+            if functor == LIST_CONS {
+                return list_term_to_string(t)
+            }
+
+            // Check if this is a binary operator
+            match args {
+                Cons(left, Cons(right, Nil)) => {
+                    let prec: i64 = operator_precedence(functor)
+                    if prec > 0 {
+                        return binary_op_to_string(functor, left, right, prec, parent_prec)
+                    }
+                }
+                _ => { }
+            }
+
+            // Check if this is a unary minus
+            match args {
+                Cons(arg, Nil) => {
+                    if functor == "-" {
+                        return unary_minus_to_string(arg, parent_prec)
+                    }
+                }
+                _ => { }
+            }
+
+            // Regular compound term: functor(args)
+            let args_str: string = term_list_to_string(args)
+            return functor + "(" + args_str + ")"
+        }
+    }
+}
+
+/// Format a binary operator expression with proper parenthesization.
+let binary_op_to_string: fn(string, Term, Term, i64, i64) -> string =
+    fn(op: string, left: Term, right: Term, op_prec: i64, parent_prec: i64) -> string {
+        // Left operand: needs parens if its precedence is looser (higher number)
+        let left_str: string = term_to_string_prec(left, op_prec)
+
+        // Right operand: needs parens if its precedence is looser (higher number)
+        // For right-associative operators like ^, also need parens if same precedence
+        let right_str: string = term_to_string_prec(right, op_prec)
+
+        let result: string = left_str + " " + op + " " + right_str
+
+        // Parenthesize the whole expression if parent binds tighter (lower number)
+        // parent_prec of 0 means top-level (no parens needed)
+        if parent_prec > 0 and op_prec > parent_prec {
+            return "(" + result + ")"
+        }
+        return result
+    }
+
+/// Format a unary minus expression.
+let unary_minus_to_string: fn(Term, i64) -> string = fn(arg: Term, parent_prec: i64) -> string {
+    let arg_str: string = term_to_string_prec(arg, 200)  // Tight binding for unary minus
+    let result: string = "-" + arg_str
+
+    // Parenthesize if in a tighter context
+    if parent_prec > 0 and parent_prec < 200 {
+        return "(" + result + ")"
+    }
+    return result
+}
+
+/// Convert a list of terms to comma-separated string.
+let term_list_to_string: fn(List[Term]) -> string = fn(ts: List[Term]) -> string {
+    match ts {
+        Nil => {
+            return ""
+        }
+        Cons(h, Nil) => {
+            return term_to_string(h)
+        }
+        Cons(h, t) => {
+            return term_to_string(h) + ", " + term_list_to_string(t)
+        }
+    }
+}
+
+/// Convert a list term to [a, b, c] notation.
+/// Falls back to [head | tail] notation for improper lists.
+let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
+    var elements: List[string] = Nil
+    var current: Term = t
+    var is_proper_list: bool = true
+    var tail_str: string = ""
+
+    // Collect list elements
+    loop {
+        match current {
+            Atom(name) => {
+                if name == EMPTY_LIST {
+                    break
+                }
+                // Non-empty-list atom as tail
+                is_proper_list = false
+                tail_str = name
+                break
+            }
+            Compound(functor, args) => {
+                if functor == LIST_CONS {
+                    match args {
+                        Cons(head, Cons(tail, Nil)) => {
+                            elements = Cons(term_to_string(head), elements)
+                            current = tail
+                        }
+                        _ => {
+                            // Malformed list
+                            is_proper_list = false
+                            tail_str = compound_to_functional(current)
+                            break
+                        }
+                    }
+                } else {
+                    // Non-list compound as tail
+                    is_proper_list = false
+                    tail_str = term_to_string(current)
+                    break
+                }
+            }
+            Var(name) => {
+                // Variable tail: [a, b | X]
+                is_proper_list = false
+                tail_str = name
+                break
+            }
+            Num(n) => {
+                // Number as tail (unusual)
+                is_proper_list = false
+                tail_str = int_to_string(n)
+                break
+            }
+        }
+    }
+
+    // Reverse elements to get correct order
+    let reversed: List[string] = reverse_string_list(elements)
+    let elements_str: string = join_strings(reversed, ", ")
+
+    if is_proper_list {
+        return "[" + elements_str + "]"
+    } else {
+        if string_list_length(elements) > 0 {
+            return "[" + elements_str + " | " + tail_str + "]"
+        } else {
+            return "[" + tail_str + "]"
+        }
+    }
+}
+
+/// Convert a compound term to functional notation (for malformed list tails).
+let compound_to_functional: fn(Term) -> string = fn(t: Term) -> string {
+    match t {
+        Compound(functor, args) => {
+            let args_str: string = term_list_to_string(args)
+            return functor + "(" + args_str + ")"
+        }
+        _ => {
+            return term_to_string(t)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Clause Pretty Printing
+// -----------------------------------------------------------------------------
+
+/// Convert a clause to its string representation.
+/// Facts: head.
+/// Rules: head :- body.
+pub let clause_to_string: fn(Clause) -> string = fn(clause: Clause) -> string {
+    let head_str: string = term_to_string(clause.head)
+    match clause.body {
+        Nil => {
+            // Fact
+            return head_str + "."
+        }
+        _ => {
+            // Rule
+            let body_str: string = goals_to_string(clause.body)
+            return head_str + " :- " + body_str + "."
+        }
+    }
+}
+
+/// Convert a list of goals to comma-separated string.
+pub let goals_to_string: fn(List[Term]) -> string = fn(goals: List[Term]) -> string {
+    match goals {
+        Nil => {
+            return ""
+        }
+        Cons(head, Nil) => {
+            return term_to_string(head)
+        }
+        Cons(head, tail) => {
+            return term_to_string(head) + ", " + goals_to_string(tail)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Substitution Pretty Printing
+// -----------------------------------------------------------------------------
+
+/// Convert a substitution to a string, showing only user-defined variables.
+/// User variables are those without an underscore-number suffix (e.g., X, not X_1).
+/// Format: {X = val1, Y = val2}
+pub let substitution_to_string: fn(Substitution) -> string =
+    fn(subst: Substitution) -> string {
+        let user_bindings: Substitution = filter_user_bindings(subst)
+        match user_bindings {
+            Nil => {
+                return "{}"
+            }
+            _ => {
+                let bindings_str: string = bindings_to_pretty_string(user_bindings)
+                return "{" + bindings_str + "}"
+            }
+        }
+    }
+
+/// Convert a substitution to string, showing only user variables.
+/// Returns empty string if no user-visible bindings.
+/// Format: X = val1, Y = val2 (no braces)
+pub let substitution_to_string_bare: fn(Substitution) -> string =
+    fn(subst: Substitution) -> string {
+        let user_bindings: Substitution = filter_user_bindings(subst)
+        return bindings_to_pretty_string(user_bindings)
+    }
+
+/// Filter a substitution to only include user-defined variable bindings.
+/// User variables are those that don't have an underscore-number suffix.
+let filter_user_bindings: fn(Substitution) -> Substitution =
+    fn(subst: Substitution) -> Substitution {
+        match subst {
+            Nil => {
+                return Nil
+            }
+            Cons(binding, rest) => {
+                let rest_filtered: Substitution = filter_user_bindings(rest)
+                if is_user_variable(binding.var_name) {
+                    // Apply substitution to get the final value
+                    let final_value: Term = apply(subst, Var(binding.var_name))
+                    let clean_binding: Binding = Binding {
+                        var_name: binding.var_name,
+                        value: final_value
+                    }
+                    return Cons(clean_binding, rest_filtered)
+                } else {
+                    return rest_filtered
+                }
+            }
+        }
+    }
+
+/// Check if a variable name is a user-defined variable (not an internal renamed one).
+/// User variables don't have underscore-number suffixes like X_1, Y_23.
+let is_user_variable: fn(string) -> bool = fn(name: string) -> bool {
+    // Check if the name ends with _<digits>
+    // This is a simplified check - looking for underscore followed by digits at end
+    let len: i64 = string_length(name)
+    if len < 3 {
+        // Too short to have _N suffix
+        return true
+    }
+
+    // Find the last underscore position
+    var last_underscore: i64 = -1
+    var i: i64 = 0
+    loop {
+        if i >= len {
+            break
+        }
+        if char_at(name, i) == '_' {
+            last_underscore = i
+        }
+        i = i + 1
+    }
+
+    if last_underscore < 0 {
+        // No underscore, definitely a user variable
+        return true
+    }
+
+    if last_underscore == len - 1 {
+        // Underscore at end with nothing after, could be anonymous-style
+        return true
+    }
+
+    // Check if everything after the underscore is digits
+    var j: i64 = last_underscore + 1
+    loop {
+        if j >= len {
+            break
+        }
+        let c: string = char_at(name, j)
+        if not is_digit_char(c) {
+            // Non-digit after underscore, this is a user variable
+            return true
+        }
+        j = j + 1
+    }
+
+    // All chars after underscore are digits - this is a renamed variable
+    return false
+}
+
+/// Convert bindings to comma-separated string with pretty-printed values.
+let bindings_to_pretty_string: fn(Substitution) -> string =
+    fn(subst: Substitution) -> string {
+        match subst {
+            Nil => {
+                return ""
+            }
+            Cons(binding, Nil) => {
+                return binding.var_name + " = " + term_to_string(binding.value)
+            }
+            Cons(binding, rest) => {
+                let this_str: string = binding.var_name + " = " + term_to_string(binding.value)
+                return this_str + ", " + bindings_to_pretty_string(rest)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Query Result Formatting
+// -----------------------------------------------------------------------------
+
+/// Format query bindings for display to the user.
+/// Only shows bindings for variables that appear in the original query.
+/// Returns a list of "Var = Value" strings for each query variable.
+pub let format_query_bindings: fn(Substitution, List[string]) -> List[string] =
+    fn(subst: Substitution, query_vars: List[string]) -> List[string] {
+        match query_vars {
+            Nil => {
+                return Nil
+            }
+            Cons(var_name, rest) => {
+                let rest_formatted: List[string] = format_query_bindings(subst, rest)
+                let value: Term = apply(subst, Var(var_name))
+                // Only show if variable is bound to something other than itself
+                match value {
+                    Var(v) => {
+                        if v == var_name {
+                            // Still unbound, skip
+                            return rest_formatted
+                        }
+                        let binding_str: string = var_name + " = " + term_to_string(value)
+                        return Cons(binding_str, rest_formatted)
+                    }
+                    _ => {
+                        let binding_str: string = var_name + " = " + term_to_string(value)
+                        return Cons(binding_str, rest_formatted)
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
+
+/// Check if a single-character string is a digit.
+let is_digit_char: fn(string) -> bool = fn(c: string) -> bool {
+    match c {
+        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+            return true
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+/// Get string length.
+let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
+    var count: i64 = 0
+    var i: i64 = 0
+    loop {
+        if i >= std.string.length(s) {
+            break
+        }
+        count = count + 1
+        i = i + 1
+    }
+    return std.string.length(s)
+}
+
+/// Get character at position in string (as single-char string).
+let char_at: fn(string, i64) -> string = fn(s: string, index: i64) -> string {
+    return std.string.substring(s, index, index + 1)
+}
+
+/// Reverse a list of strings.
+let reverse_string_list: fn(List[string]) -> List[string] =
+    fn(lst: List[string]) -> List[string] {
+        var result: List[string] = Nil
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => { break }
+                Cons(h, t) => {
+                    result = Cons(h, result)
+                    current = t
+                }
+            }
+        }
+        return result
+    }
+
+/// Join a list of strings with a separator.
+let join_strings: fn(List[string], string) -> string =
+    fn(strs: List[string], sep: string) -> string {
+        match strs {
+            Nil => { return "" }
+            Cons(h, Nil) => { return h }
+            Cons(h, t) => { return h + sep + join_strings(t, sep) }
+        }
+    }
+
+/// Get the length of a string list.
+let string_list_length: fn(List[string]) -> i64 = fn(lst: List[string]) -> i64 {
+    var count: i64 = 0
+    var current: List[string] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
