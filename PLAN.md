@@ -14,15 +14,15 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for all term operations
 
 ### 1.2 Substitution (`logic/substitution.ki`)
-- [ ] Define `Binding` record type
-- [ ] Define `Substitution` as `List[Binding]`
-- [ ] Implement `empty_subst` constructor
-- [ ] Implement `lookup` to find variable binding
-- [ ] Implement `bind` to add new binding
-- [ ] Implement `walk` to chase variable chains
-- [ ] Implement `apply` to substitute variables in a term
-- [ ] Implement `compose` for substitution composition
-- [ ] Write tests for substitution operations
+- [x] Define `Binding` record type
+- [x] Define `Substitution` as `List[Binding]`
+- [x] Implement `empty_subst` constructor
+- [x] Implement `lookup` to find variable binding
+- [x] Implement `bind` to add new binding
+- [x] Implement `walk` to chase variable chains
+- [x] Implement `apply` to substitute variables in a term
+- [x] Implement `compose` for substitution composition
+- [x] Write tests for substitution operations
 
 ### 1.3 Unification (`logic/unify.ki`)
 - [ ] Implement `occurs_check` to detect infinite terms

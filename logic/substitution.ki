@@ -1,0 +1,318 @@
+// logic/substitution.ki - Substitution (Variable Bindings)
+//
+// A substitution maps variable names to terms. It represents the current
+// state of variable bindings during unification and resolution.
+
+module logic.substitution
+
+import logic.term
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// A binding associates a variable name with a term value.
+pub type Binding = {
+    var_name: string,
+    value: Term
+}
+
+/// A substitution is a list of bindings.
+/// We use a simple list representation for clarity.
+/// Variables are looked up by name; later bindings shadow earlier ones.
+pub type Substitution = List[Binding]
+
+// -----------------------------------------------------------------------------
+// Constructors
+// -----------------------------------------------------------------------------
+
+/// Create an empty substitution.
+pub let empty_subst: fn() -> Substitution = fn() -> Substitution {
+    return Nil
+}
+
+/// Create a binding.
+pub let make_binding: fn(string, Term) -> Binding =
+    fn(var_name: string, value: Term) -> Binding {
+        return Binding { var_name: var_name, value: value }
+    }
+
+// -----------------------------------------------------------------------------
+// Lookup and Bind
+// -----------------------------------------------------------------------------
+
+/// Look up a variable in a substitution.
+/// Returns the first binding found (most recent), or None if unbound.
+pub let lookup: fn(Substitution, string) -> Option[Term] =
+    fn(subst: Substitution, var_name: string) -> Option[Term] {
+        var current: Substitution = subst
+        loop {
+            match current {
+                Nil => {
+                    return None
+                }
+                Cons(binding, rest) => {
+                    if binding.var_name == var_name {
+                        return Some(binding.value)
+                    }
+                    current = rest
+                }
+            }
+        }
+    }
+
+/// Add a new binding to the substitution.
+/// Does not check for existing bindings of the same variable;
+/// the new binding will shadow any previous ones.
+pub let bind: fn(Substitution, string, Term) -> Substitution =
+    fn(subst: Substitution, var_name: string, value: Term) -> Substitution {
+        let binding: Binding = Binding { var_name: var_name, value: value }
+        return Cons(binding, subst)
+    }
+
+// -----------------------------------------------------------------------------
+// Walk (Chase Variable Chains)
+// -----------------------------------------------------------------------------
+
+/// Walk a term through the substitution, resolving any bound variables.
+/// If the term is a variable that is bound, follow the binding chain
+/// until we reach an unbound variable or a non-variable term.
+///
+/// Examples:
+///   walk({X -> Y, Y -> 42}, X) = 42
+///   walk({X -> Y}, X) = Y (if Y is unbound)
+///   walk({}, X) = X
+///   walk({X -> foo}, bar) = bar (bar is not a variable)
+pub let walk: fn(Substitution, Term) -> Term =
+    fn(subst: Substitution, term: Term) -> Term {
+        var current: Term = term
+        loop {
+            match current {
+                Var(name) => {
+                    match lookup(subst, name) {
+                        Some(value) => {
+                            current = value
+                        }
+                        None => {
+                            return current
+                        }
+                    }
+                }
+                _ => {
+                    return current
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Apply (Substitute Variables in a Term)
+// -----------------------------------------------------------------------------
+
+/// Apply a substitution to a term, replacing all variables with their
+/// ultimate values. Unlike walk, this recursively processes compound terms.
+///
+/// Examples:
+///   apply({X -> 1, Y -> 2}, foo(X, Y)) = foo(1, 2)
+///   apply({X -> Y}, foo(X, X)) = foo(Y, Y) (if Y is unbound)
+///   apply({X -> foo(Y), Y -> 1}, X) = foo(1)
+pub let apply: fn(Substitution, Term) -> Term =
+    fn(subst: Substitution, term: Term) -> Term {
+        let walked: Term = walk(subst, term)
+        match walked {
+            Var(_) => {
+                // Unbound variable, return as-is
+                return walked
+            }
+            Atom(_) => {
+                return walked
+            }
+            Num(_) => {
+                return walked
+            }
+            Compound(functor, args) => {
+                // Recursively apply to all arguments
+                let new_args: List[Term] = apply_to_list(subst, args)
+                return Compound(functor, new_args)
+            }
+        }
+    }
+
+/// Apply a substitution to a list of terms.
+let apply_to_list: fn(Substitution, List[Term]) -> List[Term] =
+    fn(subst: Substitution, terms: List[Term]) -> List[Term] {
+        match terms {
+            Nil => {
+                return Nil
+            }
+            Cons(head, tail) => {
+                let new_head: Term = apply(subst, head)
+                let new_tail: List[Term] = apply_to_list(subst, tail)
+                return Cons(new_head, new_tail)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Compose (Substitution Composition)
+// -----------------------------------------------------------------------------
+
+/// Compose two substitutions: s1 ∘ s2
+/// The result is a substitution that, when applied to a term, gives the
+/// same result as first applying s2 then s1.
+///
+/// Formally: apply(compose(s1, s2), t) = apply(s1, apply(s2, t))
+///
+/// Implementation:
+/// 1. Apply s1 to all values in s2
+/// 2. Add all bindings from s1 that aren't in s2
+pub let compose: fn(Substitution, Substitution) -> Substitution =
+    fn(s1: Substitution, s2: Substitution) -> Substitution {
+        // Apply s1 to all values in s2
+        let s2_applied: Substitution = apply_to_bindings(s1, s2)
+        // Add bindings from s1 that aren't already in s2
+        let s1_new: Substitution = filter_new_bindings(s1, s2)
+        // Concatenate: s2_applied ++ s1_new
+        return concat_subst(s2_applied, s1_new)
+    }
+
+/// Apply a substitution to all binding values in another substitution.
+let apply_to_bindings: fn(Substitution, Substitution) -> Substitution =
+    fn(s1: Substitution, s2: Substitution) -> Substitution {
+        match s2 {
+            Nil => {
+                return Nil
+            }
+            Cons(binding, rest) => {
+                let new_value: Term = apply(s1, binding.value)
+                let new_binding: Binding = Binding {
+                    var_name: binding.var_name,
+                    value: new_value
+                }
+                let rest_applied: Substitution = apply_to_bindings(s1, rest)
+                return Cons(new_binding, rest_applied)
+            }
+        }
+    }
+
+/// Filter bindings from s1 that don't have a corresponding variable in s2.
+let filter_new_bindings: fn(Substitution, Substitution) -> Substitution =
+    fn(s1: Substitution, s2: Substitution) -> Substitution {
+        match s1 {
+            Nil => {
+                return Nil
+            }
+            Cons(binding, rest) => {
+                let rest_filtered: Substitution = filter_new_bindings(rest, s2)
+                if has_binding(s2, binding.var_name) {
+                    // Skip this binding, it's already in s2
+                    return rest_filtered
+                } else {
+                    return Cons(binding, rest_filtered)
+                }
+            }
+        }
+    }
+
+/// Check if a substitution has a binding for a given variable.
+let has_binding: fn(Substitution, string) -> bool =
+    fn(subst: Substitution, var_name: string) -> bool {
+        match lookup(subst, var_name) {
+            Some(_) => { return true }
+            None => { return false }
+        }
+    }
+
+/// Concatenate two substitutions (simple list concatenation).
+let concat_subst: fn(Substitution, Substitution) -> Substitution =
+    fn(s1: Substitution, s2: Substitution) -> Substitution {
+        match s1 {
+            Nil => {
+                return s2
+            }
+            Cons(binding, rest) => {
+                return Cons(binding, concat_subst(rest, s2))
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Utility Functions
+// -----------------------------------------------------------------------------
+
+/// Check if a substitution is empty.
+pub let is_empty: fn(Substitution) -> bool = fn(subst: Substitution) -> bool {
+    match subst {
+        Nil => { return true }
+        _ => { return false }
+    }
+}
+
+/// Get all variable names bound in a substitution.
+pub let bound_vars: fn(Substitution) -> List[string] =
+    fn(subst: Substitution) -> List[string] {
+        match subst {
+            Nil => {
+                return Nil
+            }
+            Cons(binding, rest) => {
+                let rest_vars: List[string] = bound_vars(rest)
+                // Only add if not already present (handle shadowing)
+                if string_in_list(binding.var_name, rest_vars) {
+                    return rest_vars
+                } else {
+                    return Cons(binding.var_name, rest_vars)
+                }
+            }
+        }
+    }
+
+/// Check if a string is in a list of strings.
+let string_in_list: fn(string, List[string]) -> bool =
+    fn(s: string, lst: List[string]) -> bool {
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => {
+                    return false
+                }
+                Cons(head, tail) => {
+                    if head == s {
+                        return true
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+/// Convert a substitution to a string (for debugging).
+pub let subst_to_string: fn(Substitution) -> string =
+    fn(subst: Substitution) -> string {
+        match subst {
+            Nil => {
+                return "{}"
+            }
+            _ => {
+                let bindings_str: string = bindings_to_string(subst)
+                return "{" + bindings_str + "}"
+            }
+        }
+    }
+
+/// Convert bindings to comma-separated string.
+let bindings_to_string: fn(Substitution) -> string =
+    fn(subst: Substitution) -> string {
+        match subst {
+            Nil => {
+                return ""
+            }
+            Cons(binding, Nil) => {
+                return binding.var_name + " = " + term_to_string(binding.value)
+            }
+            Cons(binding, rest) => {
+                let this_str: string = binding.var_name + " = " + term_to_string(binding.value)
+                return this_str + ", " + bindings_to_string(rest)
+            }
+        }
+    }

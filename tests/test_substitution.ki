@@ -1,0 +1,501 @@
+// tests/test_substitution.ki - Tests for Substitution operations
+//
+// Tests cover: constructors, lookup, bind, walk, apply, compose, and utilities.
+
+module tests.test_substitution
+
+import logic.term
+import logic.substitution
+
+// -----------------------------------------------------------------------------
+// Test: Empty Substitution
+// -----------------------------------------------------------------------------
+
+let test_empty_subst: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    assert(is_empty(subst), "empty_subst should create empty substitution")
+    return
+}
+
+let test_empty_subst_lookup: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match lookup(subst, "X") {
+        None => { return }
+        Some(_) => { assert(false, "Lookup in empty subst should return None") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Bind and Lookup
+// -----------------------------------------------------------------------------
+
+let test_bind_single: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Atom("alice"))
+    match lookup(subst2, "X") {
+        Some(value) => {
+            assert(term_equals(value, Atom("alice")), "X should be bound to alice")
+        }
+        None => { assert(false, "X should be bound") }
+    }
+    return
+}
+
+let test_bind_multiple: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Num(1))
+    let subst3: Substitution = bind(subst2, "Y", Num(2))
+
+    match lookup(subst3, "X") {
+        Some(value) => { assert(term_equals(value, Num(1)), "X should be 1") }
+        None => { assert(false, "X should be bound") }
+    }
+    match lookup(subst3, "Y") {
+        Some(value) => { assert(term_equals(value, Num(2)), "Y should be 2") }
+        None => { assert(false, "Y should be bound") }
+    }
+    return
+}
+
+let test_bind_shadowing: fn() -> void = fn() -> void {
+    // Later bindings shadow earlier ones
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Num(1))
+    let subst3: Substitution = bind(subst2, "X", Num(2))
+
+    match lookup(subst3, "X") {
+        Some(value) => { assert(term_equals(value, Num(2)), "X should be shadowed to 2") }
+        None => { assert(false, "X should be bound") }
+    }
+    return
+}
+
+let test_lookup_missing: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    match lookup(subst, "Y") {
+        None => { return }
+        Some(_) => { assert(false, "Y should not be bound") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Walk
+// -----------------------------------------------------------------------------
+
+let test_walk_unbound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let result: Term = walk(subst, Var("X"))
+    assert(term_equals(result, Var("X")), "Unbound var should return itself")
+    return
+}
+
+let test_walk_bound_to_atom: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Atom("foo"))
+    let result: Term = walk(subst, Var("X"))
+    assert(term_equals(result, Atom("foo")), "X should walk to foo")
+    return
+}
+
+let test_walk_bound_to_num: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(42))
+    let result: Term = walk(subst, Var("X"))
+    assert(term_equals(result, Num(42)), "X should walk to 42")
+    return
+}
+
+let test_walk_chain: fn() -> void = fn() -> void {
+    // X -> Y, Y -> Z, Z -> 42
+    // walk(X) should give 42
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "Z", Num(42))
+    let subst3: Substitution = bind(subst2, "Y", Var("Z"))
+    let subst4: Substitution = bind(subst3, "X", Var("Y"))
+
+    let result: Term = walk(subst4, Var("X"))
+    assert(term_equals(result, Num(42)), "X should walk through chain to 42")
+    return
+}
+
+let test_walk_chain_to_unbound: fn() -> void = fn() -> void {
+    // X -> Y, Y is unbound
+    // walk(X) should give Y
+    let subst: Substitution = bind(empty_subst(), "X", Var("Y"))
+    let result: Term = walk(subst, Var("X"))
+    assert(term_equals(result, Var("Y")), "X should walk to unbound Y")
+    return
+}
+
+let test_walk_non_var: fn() -> void = fn() -> void {
+    // Walking a non-variable returns it unchanged
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+
+    let result1: Term = walk(subst, Atom("foo"))
+    assert(term_equals(result1, Atom("foo")), "Atom should walk to itself")
+
+    let result2: Term = walk(subst, Num(42))
+    assert(term_equals(result2, Num(42)), "Num should walk to itself")
+
+    let compound: Term = Compound("f", Cons(Var("X"), Nil))
+    let result3: Term = walk(subst, compound)
+    assert(term_equals(result3, compound), "Compound should walk to itself (no recursion)")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Apply
+// -----------------------------------------------------------------------------
+
+let test_apply_unbound_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let result: Term = apply(subst, Var("X"))
+    assert(term_equals(result, Var("X")), "Unbound var should apply to itself")
+    return
+}
+
+let test_apply_bound_var: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(42))
+    let result: Term = apply(subst, Var("X"))
+    assert(term_equals(result, Num(42)), "Bound var should apply to its value")
+    return
+}
+
+let test_apply_atom: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    let result: Term = apply(subst, Atom("foo"))
+    assert(term_equals(result, Atom("foo")), "Atom should apply unchanged")
+    return
+}
+
+let test_apply_num: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    let result: Term = apply(subst, Num(42))
+    assert(term_equals(result, Num(42)), "Num should apply unchanged")
+    return
+}
+
+let test_apply_compound_with_vars: fn() -> void = fn() -> void {
+    // apply({X -> 1, Y -> 2}, foo(X, Y)) = foo(1, 2)
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Num(1))
+    let subst3: Substitution = bind(subst2, "Y", Num(2))
+
+    let term: Term = Compound("foo", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let result: Term = apply(subst3, term)
+    let expected: Term = Compound("foo", Cons(Num(1), Cons(Num(2), Nil)))
+
+    assert(term_equals(result, expected), "Compound args should be substituted")
+    return
+}
+
+let test_apply_nested_compound: fn() -> void = fn() -> void {
+    // apply({X -> 1}, foo(bar(X), X)) = foo(bar(1), 1)
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+
+    let inner: Term = Compound("bar", Cons(Var("X"), Nil))
+    let term: Term = Compound("foo", Cons(inner, Cons(Var("X"), Nil)))
+
+    let result: Term = apply(subst, term)
+
+    let inner_expected: Term = Compound("bar", Cons(Num(1), Nil))
+    let expected: Term = Compound("foo", Cons(inner_expected, Cons(Num(1), Nil)))
+
+    assert(term_equals(result, expected), "Nested compound should be substituted")
+    return
+}
+
+let test_apply_chained_vars: fn() -> void = fn() -> void {
+    // apply({X -> Y, Y -> 1}, foo(X)) = foo(1)
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "Y", Num(1))
+    let subst3: Substitution = bind(subst2, "X", Var("Y"))
+
+    let term: Term = Compound("foo", Cons(Var("X"), Nil))
+    let result: Term = apply(subst3, term)
+    let expected: Term = Compound("foo", Cons(Num(1), Nil))
+
+    assert(term_equals(result, expected), "Chained vars should be resolved")
+    return
+}
+
+let test_apply_list_term: fn() -> void = fn() -> void {
+    // apply({X -> 1}, [X, 2, X]) = [1, 2, 1]
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+
+    let term: Term = list_to_term(Cons(Var("X"), Cons(Num(2), Cons(Var("X"), Nil))))
+    let result: Term = apply(subst, term)
+    let expected: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(1), Nil))))
+
+    assert(term_equals(result, expected), "List elements should be substituted")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Compose
+// -----------------------------------------------------------------------------
+
+let test_compose_empty: fn() -> void = fn() -> void {
+    let s1: Substitution = empty_subst()
+    let s2: Substitution = empty_subst()
+    let result: Substitution = compose(s1, s2)
+    assert(is_empty(result), "Composing empty substs should give empty")
+    return
+}
+
+let test_compose_with_empty_left: fn() -> void = fn() -> void {
+    let s1: Substitution = empty_subst()
+    let s2: Substitution = bind(empty_subst(), "X", Num(1))
+    let result: Substitution = compose(s1, s2)
+
+    match lookup(result, "X") {
+        Some(value) => { assert(term_equals(value, Num(1)), "X should be 1") }
+        None => { assert(false, "X should be bound in result") }
+    }
+    return
+}
+
+let test_compose_with_empty_right: fn() -> void = fn() -> void {
+    let s1: Substitution = bind(empty_subst(), "X", Num(1))
+    let s2: Substitution = empty_subst()
+    let result: Substitution = compose(s1, s2)
+
+    match lookup(result, "X") {
+        Some(value) => { assert(term_equals(value, Num(1)), "X should be 1") }
+        None => { assert(false, "X should be bound in result") }
+    }
+    return
+}
+
+let test_compose_applies_s1_to_s2_values: fn() -> void = fn() -> void {
+    // s1 = {Y -> 2}, s2 = {X -> Y}
+    // compose(s1, s2) should give {X -> 2, Y -> 2}
+    // Because X -> Y in s2 becomes X -> 2 when s1 is applied
+    let s1: Substitution = bind(empty_subst(), "Y", Num(2))
+    let s2: Substitution = bind(empty_subst(), "X", Var("Y"))
+    let result: Substitution = compose(s1, s2)
+
+    match lookup(result, "X") {
+        Some(value) => { assert(term_equals(value, Num(2)), "X should be 2 after compose") }
+        None => { assert(false, "X should be bound") }
+    }
+    return
+}
+
+let test_compose_adds_new_bindings: fn() -> void = fn() -> void {
+    // s1 = {Y -> 2}, s2 = {X -> 1}
+    // compose(s1, s2) should give {X -> 1, Y -> 2}
+    let s1: Substitution = bind(empty_subst(), "Y", Num(2))
+    let s2: Substitution = bind(empty_subst(), "X", Num(1))
+    let result: Substitution = compose(s1, s2)
+
+    match lookup(result, "X") {
+        Some(value) => { assert(term_equals(value, Num(1)), "X should be 1") }
+        None => { assert(false, "X should be bound") }
+    }
+    match lookup(result, "Y") {
+        Some(value) => { assert(term_equals(value, Num(2)), "Y should be 2") }
+        None => { assert(false, "Y should be bound") }
+    }
+    return
+}
+
+let test_compose_s2_shadows_s1: fn() -> void = fn() -> void {
+    // s1 = {X -> 1}, s2 = {X -> 2}
+    // compose(s1, s2) should give {X -> 2}
+    // Because s2's binding for X takes precedence
+    let s1: Substitution = bind(empty_subst(), "X", Num(1))
+    let s2: Substitution = bind(empty_subst(), "X", Num(2))
+    let result: Substitution = compose(s1, s2)
+
+    match lookup(result, "X") {
+        Some(value) => { assert(term_equals(value, Num(2)), "X should be 2 (s2 shadows s1)") }
+        None => { assert(false, "X should be bound") }
+    }
+    return
+}
+
+let test_compose_complex: fn() -> void = fn() -> void {
+    // s1 = {Z -> 3}, s2 = {X -> Y, Y -> Z}
+    // compose(s1, s2) applied to X should give 3
+    // X -> Y -> Z -> 3
+    let s1: Substitution = bind(empty_subst(), "Z", Num(3))
+    let s2_1: Substitution = bind(empty_subst(), "Y", Var("Z"))
+    let s2: Substitution = bind(s2_1, "X", Var("Y"))
+
+    let result: Substitution = compose(s1, s2)
+
+    // After compose, applying result to X should give 3
+    let applied: Term = apply(result, Var("X"))
+    assert(term_equals(applied, Num(3)), "Compose then apply X should give 3")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Utility Functions
+// -----------------------------------------------------------------------------
+
+let test_bound_vars_empty: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let vars: List[string] = bound_vars(subst)
+    match vars {
+        Nil => { return }
+        _ => { assert(false, "Empty subst should have no bound vars") }
+    }
+    return
+}
+
+let test_bound_vars_single: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    let vars: List[string] = bound_vars(subst)
+    match vars {
+        Cons(name, Nil) => {
+            assert(name == "X", "Should have X as bound var")
+        }
+        _ => { assert(false, "Should have exactly one bound var") }
+    }
+    return
+}
+
+let test_bound_vars_multiple: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Num(1))
+    let subst3: Substitution = bind(subst2, "Y", Num(2))
+    let vars: List[string] = bound_vars(subst3)
+
+    // Should have both X and Y
+    assert(var_in_list("X", vars), "X should be in bound vars")
+    assert(var_in_list("Y", vars), "Y should be in bound vars")
+    return
+}
+
+let test_bound_vars_with_shadowing: fn() -> void = fn() -> void {
+    // Binding X twice should only appear once in bound_vars
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Num(1))
+    let subst3: Substitution = bind(subst2, "X", Num(2))
+    let vars: List[string] = bound_vars(subst3)
+
+    // Count occurrences of X - should be 1
+    let count: i64 = count_var_occurrences("X", vars)
+    assert(count == 1, "X should appear exactly once despite shadowing")
+    return
+}
+
+let test_subst_to_string_empty: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let str: string = subst_to_string(subst)
+    assert(str == "{}", "Empty subst string should be {}")
+    return
+}
+
+let test_subst_to_string_single: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(42))
+    let str: string = subst_to_string(subst)
+    assert(str == "{X = 42}", "Single binding string")
+    return
+}
+
+let test_subst_to_string_multiple: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "X", Num(1))
+    let subst3: Substitution = bind(subst2, "Y", Atom("foo"))
+    let str: string = subst_to_string(subst3)
+    // Order is most-recent-first due to cons
+    assert(str == "{Y = foo, X = 1}", "Multiple binding string")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions for Tests
+// -----------------------------------------------------------------------------
+
+let var_in_list: fn(string, List[string]) -> bool =
+    fn(v: string, lst: List[string]) -> bool {
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => { return false }
+                Cons(head, tail) => {
+                    if head == v {
+                        return true
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+let count_var_occurrences: fn(string, List[string]) -> i64 =
+    fn(v: string, lst: List[string]) -> i64 {
+        var count: i64 = 0
+        var current: List[string] = lst
+        loop {
+            match current {
+                Nil => { return count }
+                Cons(head, tail) => {
+                    if head == v {
+                        count = count + 1
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running substitution tests...")
+
+    // Empty substitution
+    test_empty_subst()
+    test_empty_subst_lookup()
+
+    // Bind and lookup
+    test_bind_single()
+    test_bind_multiple()
+    test_bind_shadowing()
+    test_lookup_missing()
+
+    // Walk
+    test_walk_unbound()
+    test_walk_bound_to_atom()
+    test_walk_bound_to_num()
+    test_walk_chain()
+    test_walk_chain_to_unbound()
+    test_walk_non_var()
+
+    // Apply
+    test_apply_unbound_var()
+    test_apply_bound_var()
+    test_apply_atom()
+    test_apply_num()
+    test_apply_compound_with_vars()
+    test_apply_nested_compound()
+    test_apply_chained_vars()
+    test_apply_list_term()
+
+    // Compose
+    test_compose_empty()
+    test_compose_with_empty_left()
+    test_compose_with_empty_right()
+    test_compose_applies_s1_to_s2_values()
+    test_compose_adds_new_bindings()
+    test_compose_s2_shadows_s1()
+    test_compose_complex()
+
+    // Utilities
+    test_bound_vars_empty()
+    test_bound_vars_single()
+    test_bound_vars_multiple()
+    test_bound_vars_with_shadowing()
+    test_subst_to_string_empty()
+    test_subst_to_string_single()
+    test_subst_to_string_multiple()
+
+    std.io.println("All substitution tests passed!")
+    return
+}
