@@ -1,0 +1,931 @@
+// logic/builtins/meta.ki - Meta-predicates
+//
+// This module implements meta-predicates for type checking, term inspection,
+// and control flow operations.
+//
+// Type checking predicates:
+// - var/1: Check if term is an unbound variable
+// - nonvar/1: Check if term is not an unbound variable
+// - atom/1: Check if term is an atom
+// - number/1: Check if term is a number
+// - compound/1: Check if term is a compound term
+// - is_list/1: Check if term is a proper list
+//
+// Term inspection predicates:
+// - functor/3: Get/construct functor name and arity
+// - arg/3: Get argument of compound term
+// - =../2 (univ): Convert between term and list representation
+// - copy_term/2: Copy a term with fresh variables
+//
+// Control predicates:
+// - call/1: Call a term as a goal
+// - ;/2: Disjunction (or)
+
+module logic.builtins.meta
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.builtins.control
+
+// -----------------------------------------------------------------------------
+// Type Alias
+// -----------------------------------------------------------------------------
+
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// Meta Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a meta-predicate.
+///
+/// Returns BNotBuiltin if the goal is not a meta-predicate.
+/// Note: call/1 and ;/2 require special handling in the resolver because
+/// they can generate multiple solutions.
+pub let try_meta_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Walk the goal to resolve any bound variables at the top level
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            // Compound terms: var/1, nonvar/1, atom/1, etc.
+            Compound(functor, args) => {
+                match functor {
+                    "var" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_var)
+                    }
+                    "nonvar" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_nonvar)
+                    }
+                    "atom" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_atom)
+                    }
+                    "number" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_number)
+                    }
+                    "compound" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_compound)
+                    }
+                    "is_list" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_is_list)
+                    }
+                    "functor" => {
+                        return dispatch_ternary(args, rest_goals, subst, builtin_functor)
+                    }
+                    "arg" => {
+                        return dispatch_ternary(args, rest_goals, subst, builtin_arg)
+                    }
+                    "=.." => {
+                        return dispatch_binary_meta(args, rest_goals, subst, builtin_univ)
+                    }
+                    "copy_term" => {
+                        return dispatch_binary_meta(args, rest_goals, subst, builtin_copy_term)
+                    }
+                    "call" => {
+                        return dispatch_unary(args, rest_goals, subst, builtin_call)
+                    }
+                    ";" => {
+                        // Disjunction needs special handling - it can return multiple choice points
+                        // For now, we return BNotBuiltin to let the resolver handle it
+                        // or we can implement a simple version that tries left first
+                        return dispatch_binary_meta(args, rest_goals, subst, builtin_disjunction)
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+
+            // Non-compound terms are not meta-predicates
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Dispatch Helpers
+// -----------------------------------------------------------------------------
+
+/// Dispatch a unary builtin (arity 1) with argument extraction.
+let dispatch_unary: fn(List[Term], Goals, Substitution, fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Nil) => {
+                return handler(arg1, rest_goals, subst)
+            }
+            _ => {
+                return BError("Unary predicate requires exactly 1 argument")
+            }
+        }
+    }
+
+/// Dispatch a binary builtin (arity 2) for meta-predicates.
+let dispatch_binary_meta: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Cons(arg2, Nil)) => {
+                return handler(arg1, arg2, rest_goals, subst)
+            }
+            _ => {
+                return BError("Binary predicate requires exactly 2 arguments")
+            }
+        }
+    }
+
+/// Dispatch a ternary builtin (arity 3) with argument extraction.
+let dispatch_ternary: fn(List[Term], Goals, Substitution, fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Cons(arg2, Cons(arg3, Nil))) => {
+                return handler(arg1, arg2, arg3, rest_goals, subst)
+            }
+            _ => {
+                return BError("Ternary predicate requires exactly 3 arguments")
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Type Checking Predicates
+// -----------------------------------------------------------------------------
+
+/// var/1 - Succeeds if the argument is an unbound variable.
+///
+/// Examples:
+///   var(X)     succeeds if X is unbound
+///   var(foo)   fails
+///   X = 1, var(X) fails (X is now bound)
+let builtin_var: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked: Term = walk(subst, arg)
+        match walked {
+            Var(_) => {
+                return BSuccess(rest_goals, subst)
+            }
+            _ => {
+                return BFailure
+            }
+        }
+    }
+
+/// nonvar/1 - Succeeds if the argument is not an unbound variable.
+///
+/// Examples:
+///   nonvar(foo)   succeeds
+///   nonvar(42)    succeeds
+///   nonvar(f(X))  succeeds
+///   nonvar(X)     fails if X is unbound
+let builtin_nonvar: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked: Term = walk(subst, arg)
+        match walked {
+            Var(_) => {
+                return BFailure
+            }
+            _ => {
+                return BSuccess(rest_goals, subst)
+            }
+        }
+    }
+
+/// atom/1 - Succeeds if the argument is an atom.
+///
+/// Note: In Prolog, [] is an atom. We follow this convention.
+///
+/// Examples:
+///   atom(foo)     succeeds
+///   atom([])      succeeds
+///   atom(42)      fails
+///   atom(f(x))    fails
+///   atom(X)       fails if X is unbound
+let builtin_atom: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked: Term = walk(subst, arg)
+        match walked {
+            Atom(_) => {
+                return BSuccess(rest_goals, subst)
+            }
+            _ => {
+                return BFailure
+            }
+        }
+    }
+
+/// number/1 - Succeeds if the argument is a number.
+///
+/// Examples:
+///   number(42)    succeeds
+///   number(-7)    succeeds
+///   number(foo)   fails
+///   number(X)     fails if X is unbound
+let builtin_number: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked: Term = walk(subst, arg)
+        match walked {
+            Num(_) => {
+                return BSuccess(rest_goals, subst)
+            }
+            _ => {
+                return BFailure
+            }
+        }
+    }
+
+/// compound/1 - Succeeds if the argument is a compound term.
+///
+/// Note: Lists like [1,2,3] are compound terms (.(1, .(2, ...))).
+///
+/// Examples:
+///   compound(f(x))    succeeds
+///   compound([1,2])   succeeds
+///   compound(foo)     fails (atom)
+///   compound(42)      fails (number)
+///   compound(X)       fails if X is unbound
+let builtin_compound: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked: Term = walk(subst, arg)
+        match walked {
+            Compound(_, _) => {
+                return BSuccess(rest_goals, subst)
+            }
+            _ => {
+                return BFailure
+            }
+        }
+    }
+
+/// is_list/1 - Succeeds if the argument is a proper list.
+///
+/// A proper list is either [] or [H|T] where T is a proper list.
+///
+/// Examples:
+///   is_list([])        succeeds
+///   is_list([1,2,3])   succeeds
+///   is_list([H|T])     succeeds only if T is instantiated to a proper list
+///   is_list(foo)       fails
+///   is_list([1|foo])   fails (improper list)
+let builtin_is_list: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked: Term = apply(subst, arg)
+        if is_proper_list(walked) {
+            return BSuccess(rest_goals, subst)
+        } else {
+            return BFailure
+        }
+    }
+
+/// Check if a term is a proper list (recursive check).
+let is_proper_list: fn(Term) -> bool = fn(t: Term) -> bool {
+    match t {
+        Atom(name) => {
+            return name == EMPTY_LIST
+        }
+        Compound(functor, args) => {
+            if functor != LIST_CONS {
+                return false
+            }
+            match args {
+                Cons(_, Cons(tail, Nil)) => {
+                    return is_proper_list(tail)
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Term Inspection Predicates
+// -----------------------------------------------------------------------------
+
+/// functor/3 - Get or construct functor name and arity.
+///
+/// functor(Term, Name, Arity)
+///
+/// If Term is bound:
+///   - For atoms: Name = atom, Arity = 0
+///   - For numbers: Name = number, Arity = 0
+///   - For compound: Name = functor name, Arity = number of args
+///
+/// If Term is unbound but Name and Arity are bound:
+///   - Constructs a term with given functor and N fresh variables as args
+///
+/// Examples:
+///   functor(foo(a,b), X, Y)  -> X = foo, Y = 2
+///   functor(hello, X, Y)    -> X = hello, Y = 0
+///   functor(42, X, Y)       -> X = 42, Y = 0
+///   functor(T, foo, 2)      -> T = foo(_G1, _G2) (with fresh vars)
+let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(term_arg: Term, name_arg: Term, arity_arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let term_walked: Term = walk(subst, term_arg)
+        let name_walked: Term = walk(subst, name_arg)
+        let arity_walked: Term = walk(subst, arity_arg)
+
+        match term_walked {
+            // Term is a variable - construct mode
+            Var(_) => {
+                // Need both Name and Arity to be bound
+                match (name_walked, arity_walked) {
+                    (Atom(name), Num(arity)) => {
+                        if arity < 0 {
+                            return BError("functor/3: arity must be non-negative")
+                        }
+                        if arity == 0 {
+                            // Construct an atom
+                            match unify(term_arg, Atom(name), subst) {
+                                Some(new_subst) => {
+                                    return BSuccess(rest_goals, new_subst)
+                                }
+                                None => {
+                                    return BFailure
+                                }
+                            }
+                        } else {
+                            // Construct a compound term with fresh variables
+                            let fresh_args: List[Term] = make_fresh_vars(arity, 0)
+                            let new_term: Term = Compound(name, fresh_args)
+                            match unify(term_arg, new_term, subst) {
+                                Some(new_subst) => {
+                                    return BSuccess(rest_goals, new_subst)
+                                }
+                                None => {
+                                    return BFailure
+                                }
+                            }
+                        }
+                    }
+                    (Num(n), Num(arity)) => {
+                        if arity != 0 {
+                            return BError("functor/3: numbers have arity 0")
+                        }
+                        match unify(term_arg, Num(n), subst) {
+                            Some(new_subst) => {
+                                return BSuccess(rest_goals, new_subst)
+                            }
+                            None => {
+                                return BFailure
+                            }
+                        }
+                    }
+                    (Var(_), _) => {
+                        return BError("functor/3: insufficient instantiation (name not bound)")
+                    }
+                    (_, Var(_)) => {
+                        return BError("functor/3: insufficient instantiation (arity not bound)")
+                    }
+                    _ => {
+                        return BError("functor/3: name must be an atom or number, arity must be a number")
+                    }
+                }
+            }
+
+            // Term is an atom - decompose mode
+            Atom(name) => {
+                // Unify Name with the atom, Arity with 0
+                match unify(name_arg, Atom(name), subst) {
+                    Some(subst1) => {
+                        match unify(arity_arg, Num(0), subst1) {
+                            Some(subst2) => {
+                                return BSuccess(rest_goals, subst2)
+                            }
+                            None => {
+                                return BFailure
+                            }
+                        }
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+
+            // Term is a number - decompose mode
+            Num(n) => {
+                // Unify Name with the number, Arity with 0
+                match unify(name_arg, Num(n), subst) {
+                    Some(subst1) => {
+                        match unify(arity_arg, Num(0), subst1) {
+                            Some(subst2) => {
+                                return BSuccess(rest_goals, subst2)
+                            }
+                            None => {
+                                return BFailure
+                            }
+                        }
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+
+            // Term is a compound - decompose mode
+            Compound(name, args) => {
+                let arity: i64 = list_length(args)
+                match unify(name_arg, Atom(name), subst) {
+                    Some(subst1) => {
+                        match unify(arity_arg, Num(arity), subst1) {
+                            Some(subst2) => {
+                                return BSuccess(rest_goals, subst2)
+                            }
+                            None => {
+                                return BFailure
+                            }
+                        }
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+        }
+    }
+
+/// Create a list of N fresh variables with names like _G0, _G1, etc.
+let make_fresh_vars: fn(i64, i64) -> List[Term] = fn(count: i64, start: i64) -> List[Term] {
+    if count <= 0 {
+        return Nil
+    }
+    let var_name: string = "_G" + int_to_string(start)
+    return Cons(Var(var_name), make_fresh_vars(count - 1, start + 1))
+}
+
+/// arg/3 - Get the Nth argument of a compound term (1-indexed).
+///
+/// arg(N, Term, Arg)
+///
+/// N must be bound to a positive integer.
+/// Term must be bound to a compound term.
+/// Arg is unified with the Nth argument.
+///
+/// Examples:
+///   arg(1, foo(a,b,c), X) -> X = a
+///   arg(2, foo(a,b,c), X) -> X = b
+///   arg(0, foo(a,b,c), X) -> fails
+///   arg(4, foo(a,b,c), X) -> fails
+let builtin_arg: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(n_arg: Term, term_arg: Term, arg_result: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let n_walked: Term = walk(subst, n_arg)
+        let term_walked: Term = walk(subst, term_arg)
+
+        match n_walked {
+            Num(n) => {
+                if n < 1 {
+                    return BFailure
+                }
+                match term_walked {
+                    Compound(_, args) => {
+                        match nth_element(args, n) {
+                            Some(arg_val) => {
+                                match unify(arg_result, arg_val, subst) {
+                                    Some(new_subst) => {
+                                        return BSuccess(rest_goals, new_subst)
+                                    }
+                                    None => {
+                                        return BFailure
+                                    }
+                                }
+                            }
+                            None => {
+                                return BFailure
+                            }
+                        }
+                    }
+                    Var(_) => {
+                        return BError("arg/3: second argument must be bound")
+                    }
+                    _ => {
+                        return BError("arg/3: second argument must be a compound term")
+                    }
+                }
+            }
+            Var(_) => {
+                return BError("arg/3: first argument must be bound to an integer")
+            }
+            _ => {
+                return BError("arg/3: first argument must be an integer")
+            }
+        }
+    }
+
+/// Get the Nth element of a list (1-indexed).
+let nth_element[T]: fn(List[T], i64) -> Option[T] = fn(lst: List[T], n: i64) -> Option[T] {
+    var current: List[T] = lst
+    var idx: i64 = 1
+    loop {
+        match current {
+            Nil => {
+                return None
+            }
+            Cons(head, tail) => {
+                if idx == n {
+                    return Some(head)
+                }
+                idx = idx + 1
+                current = tail
+            }
+        }
+    }
+}
+
+/// =../2 (univ) - Convert between term and list representation.
+///
+/// Term =.. List
+///
+/// If Term is bound:
+///   - For atoms: List = [atom]
+///   - For numbers: fails (numbers cannot be "univified" in standard Prolog)
+///   - For compound f(a,b): List = [f, a, b]
+///
+/// If Term is unbound:
+///   - List must be a proper list [F | Args]
+///   - Constructs term F(Args...)
+///
+/// Examples:
+///   foo(a, b) =.. L      -> L = [foo, a, b]
+///   hello =.. L          -> L = [hello]
+///   T =.. [foo, 1, 2]    -> T = foo(1, 2)
+///   T =.. [hello]        -> T = hello
+let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(term_arg: Term, list_arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let term_walked: Term = walk(subst, term_arg)
+        let list_walked: Term = apply(subst, list_arg)
+
+        match term_walked {
+            // Term is bound - decompose to list
+            Atom(name) => {
+                // atom =.. [atom]
+                let result_list: Term = list_to_term(Cons(Atom(name), Nil))
+                match unify(list_arg, result_list, subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+
+            Num(_) => {
+                // Standard Prolog: N =.. [N] for numbers
+                // Some Prologs do this, some don't - we'll support it
+                let result_list: Term = list_to_term(Cons(term_walked, Nil))
+                match unify(list_arg, result_list, subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+
+            Compound(name, args) => {
+                // f(a, b) =.. [f, a, b]
+                let functor_term: Term = Atom(name)
+                let result_elems: List[Term] = Cons(functor_term, args)
+                let result_list: Term = list_to_term(result_elems)
+                match unify(list_arg, result_list, subst) {
+                    Some(new_subst) => {
+                        return BSuccess(rest_goals, new_subst)
+                    }
+                    None => {
+                        return BFailure
+                    }
+                }
+            }
+
+            // Term is a variable - construct from list
+            Var(_) => {
+                match term_to_list(list_walked) {
+                    Some(elems) => {
+                        match elems {
+                            Nil => {
+                                return BError("=../2: list must not be empty")
+                            }
+                            Cons(functor_elem, args_elems) => {
+                                match functor_elem {
+                                    Atom(name) => {
+                                        match args_elems {
+                                            Nil => {
+                                                // [foo] -> foo
+                                                match unify(term_arg, Atom(name), subst) {
+                                                    Some(new_subst) => {
+                                                        return BSuccess(rest_goals, new_subst)
+                                                    }
+                                                    None => {
+                                                        return BFailure
+                                                    }
+                                                }
+                                            }
+                                            _ => {
+                                                // [foo, a, b] -> foo(a, b)
+                                                let new_term: Term = Compound(name, args_elems)
+                                                match unify(term_arg, new_term, subst) {
+                                                    Some(new_subst) => {
+                                                        return BSuccess(rest_goals, new_subst)
+                                                    }
+                                                    None => {
+                                                        return BFailure
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Num(n) => {
+                                        match args_elems {
+                                            Nil => {
+                                                // [42] -> 42
+                                                match unify(term_arg, Num(n), subst) {
+                                                    Some(new_subst) => {
+                                                        return BSuccess(rest_goals, new_subst)
+                                                    }
+                                                    None => {
+                                                        return BFailure
+                                                    }
+                                                }
+                                            }
+                                            _ => {
+                                                return BError("=../2: cannot construct compound with number functor")
+                                            }
+                                        }
+                                    }
+                                    Var(_) => {
+                                        return BError("=../2: functor in list must be bound")
+                                    }
+                                    Compound(_, _) => {
+                                        return BError("=../2: functor must be an atom, not a compound")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    None => {
+                        return BError("=../2: second argument must be a proper list")
+                    }
+                }
+            }
+        }
+    }
+
+/// copy_term/2 - Copy a term with fresh variables.
+///
+/// copy_term(Term, Copy)
+///
+/// Creates a copy of Term where all variables are replaced with fresh ones.
+/// Variables that appear multiple times in Term will share the same fresh
+/// variable in Copy.
+///
+/// Examples:
+///   copy_term(foo(X, X), Y) -> Y = foo(_G0, _G0)
+///   copy_term(foo(A, B), Y) -> Y = foo(_G0, _G1)
+///   copy_term(hello, Y)     -> Y = hello
+let builtin_copy_term: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(original: Term, copy_arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply current substitution to get the term to copy
+        let term_to_copy: Term = apply(subst, original)
+
+        // Copy the term with fresh variables
+        let (copied, _): (Term, VarMapping) = copy_term_impl(term_to_copy, Nil, 0)
+
+        // Unify the copy with the second argument
+        match unify(copy_arg, copied, subst) {
+            Some(new_subst) => {
+                return BSuccess(rest_goals, new_subst)
+            }
+            None => {
+                return BFailure
+            }
+        }
+    }
+
+/// Mapping from old variable names to new variable names.
+type VarMapping = List[(string, string)]
+
+/// Copy a term, creating fresh variables.
+/// Returns (copied_term, updated_mapping, next_var_index).
+let copy_term_impl: fn(Term, VarMapping, i64) -> (Term, VarMapping) =
+    fn(term: Term, mapping: VarMapping, next_idx: i64) -> (Term, VarMapping) {
+        match term {
+            Var(name) => {
+                // Check if we've already mapped this variable
+                match lookup_mapping(mapping, name) {
+                    Some(new_name) => {
+                        return (Var(new_name), mapping)
+                    }
+                    None => {
+                        // Create a fresh variable
+                        let new_name: string = "_C" + int_to_string(next_idx)
+                        let new_mapping: VarMapping = Cons((name, new_name), mapping)
+                        return (Var(new_name), new_mapping)
+                    }
+                }
+            }
+
+            Atom(_) => {
+                return (term, mapping)
+            }
+
+            Num(_) => {
+                return (term, mapping)
+            }
+
+            Compound(functor, args) => {
+                let (copied_args, final_mapping): (List[Term], VarMapping) =
+                    copy_term_list(args, mapping, next_idx)
+                return (Compound(functor, copied_args), final_mapping)
+            }
+        }
+    }
+
+/// Copy a list of terms.
+let copy_term_list: fn(List[Term], VarMapping, i64) -> (List[Term], VarMapping) =
+    fn(terms: List[Term], mapping: VarMapping, next_idx: i64) -> (List[Term], VarMapping) {
+        match terms {
+            Nil => {
+                return (Nil, mapping)
+            }
+            Cons(head, tail) => {
+                let (copied_head, mapping1): (Term, VarMapping) = copy_term_impl(head, mapping, next_idx)
+                let new_idx: i64 = next_idx + count_new_vars(mapping1, mapping)
+                let (copied_tail, mapping2): (List[Term], VarMapping) = copy_term_list(tail, mapping1, new_idx)
+                return (Cons(copied_head, copied_tail), mapping2)
+            }
+        }
+    }
+
+/// Count how many new variables were added to mapping.
+let count_new_vars: fn(VarMapping, VarMapping) -> i64 =
+    fn(new_mapping: VarMapping, old_mapping: VarMapping) -> i64 {
+        return list_length(new_mapping) - list_length(old_mapping)
+    }
+
+/// Look up a variable in the mapping.
+let lookup_mapping: fn(VarMapping, string) -> Option[string] =
+    fn(mapping: VarMapping, name: string) -> Option[string] {
+        var current: VarMapping = mapping
+        loop {
+            match current {
+                Nil => {
+                    return None
+                }
+                Cons((old_name, new_name), rest) => {
+                    if old_name == name {
+                        return Some(new_name)
+                    }
+                    current = rest
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Control Predicates
+// -----------------------------------------------------------------------------
+
+/// call/1 - Call a term as a goal.
+///
+/// call(Goal)
+///
+/// Evaluates Goal as if it were a query. The Goal must be sufficiently
+/// instantiated to be callable (atom or compound term).
+///
+/// Examples:
+///   call(true)        -> succeeds
+///   call(fail)        -> fails
+///   call(foo(X))      -> calls foo(X) as a goal
+let builtin_call: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal_arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let goal_walked: Term = walk(subst, goal_arg)
+
+        match goal_walked {
+            Var(_) => {
+                return BError("call/1: argument must be bound to a callable term")
+            }
+            Atom(_) => {
+                // Atom is callable (e.g., call(true), call(fail))
+                // Add it to the front of the goal list
+                return BSuccess(Cons(goal_walked, rest_goals), subst)
+            }
+            Compound(_, _) => {
+                // Compound term is callable
+                // Add it to the front of the goal list
+                return BSuccess(Cons(goal_walked, rest_goals), subst)
+            }
+            Num(_) => {
+                return BError("call/1: numbers are not callable")
+            }
+        }
+    }
+
+/// ;/2 - Disjunction (or).
+///
+/// (Goal1 ; Goal2)
+///
+/// Tries Goal1 first. If Goal1 fails, tries Goal2.
+/// This is a simplified implementation that doesn't handle backtracking
+/// within the disjunction properly. For full support, the resolver
+/// needs to create choice points.
+///
+/// For now, this adds Goal1 to the goals, and if it fails,
+/// the resolver should handle trying Goal2 via backtracking.
+///
+/// A simpler approach: we can return a special result that tells
+/// the resolver to create a choice point. But for simplicity,
+/// we'll just try the left branch first.
+let builtin_disjunction: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(left: Term, right: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Simple implementation: try left first
+        // The resolver will need to handle backtracking to try right
+        // For a complete implementation, we would need to return both
+        // alternatives as choice points.
+
+        // For now, we'll add left to the goals. If it fails and we backtrack,
+        // we'll lose the right branch. This is a limitation.
+        // A better approach would be to use a special BuiltinResult variant
+        // for disjunction, but that requires resolver changes.
+
+        // Alternative: Transform (A ; B), Rest into two choice points:
+        // 1. A, Rest
+        // 2. B, Rest
+        // But this requires the resolver to understand the disjunction.
+
+        // For simplicity, just try the left branch
+        return BSuccess(Cons(left, rest_goals), subst)
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}

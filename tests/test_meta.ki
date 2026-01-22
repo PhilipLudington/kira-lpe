@@ -1,0 +1,1225 @@
+// tests/test_meta.ki - Tests for Meta-predicates
+//
+// Tests cover:
+// - Type checking: var/1, nonvar/1, atom/1, number/1, compound/1, is_list/1
+// - Term inspection: functor/3, arg/3, =../2, copy_term/2
+// - Control: call/1
+
+module tests.test_meta
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+import logic.builtins.meta
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create an empty program for testing builtins only.
+let empty_prog: fn() -> Program = fn() -> Program {
+    return empty_program()
+}
+
+/// Create a program with predicates for testing call/1.
+let test_prog: fn() -> Program = fn() -> Program {
+    var prog: Program = empty_program()
+
+    // foo(a)
+    let fact1: Clause = make_fact(
+        Compound("foo", Cons(Atom("a"), Nil))
+    )
+    prog = add_clause(prog, fact1)
+
+    // foo(b)
+    let fact2: Clause = make_fact(
+        Compound("foo", Cons(Atom("b"), Nil))
+    )
+    prog = add_clause(prog, fact2)
+
+    // bar(X) :- foo(X)
+    let rule1: Clause = make_rule(
+        Compound("bar", Cons(Var("X"), Nil)),
+        Cons(Compound("foo", Cons(Var("X"), Nil)), Nil)
+    )
+    prog = add_clause(prog, rule1)
+
+    return prog
+}
+
+// =============================================================================
+// Tests for var/1
+// =============================================================================
+
+let test_var_unbound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: var(X) where X is unbound
+    let query: Goals = Cons(
+        Compound("var", Cons(Var("X"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "var(X) should succeed for unbound X") }
+    }
+    return
+}
+
+let test_var_bound_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo, var(X)
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+    let g2: Term = Compound("var", Cons(Var("X"), Nil))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "var(X) should fail when X is bound to atom") }
+    }
+    return
+}
+
+let test_var_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: var(foo)
+    let query: Goals = Cons(
+        Compound("var", Cons(Atom("foo"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "var(foo) should fail") }
+    }
+    return
+}
+
+let test_var_number_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: var(42)
+    let query: Goals = Cons(
+        Compound("var", Cons(Num(42), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "var(42) should fail") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for nonvar/1
+// =============================================================================
+
+let test_nonvar_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nonvar(foo)
+    let query: Goals = Cons(
+        Compound("nonvar", Cons(Atom("foo"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "nonvar(foo) should succeed") }
+    }
+    return
+}
+
+let test_nonvar_number: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nonvar(42)
+    let query: Goals = Cons(
+        Compound("nonvar", Cons(Num(42), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "nonvar(42) should succeed") }
+    }
+    return
+}
+
+let test_nonvar_compound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nonvar(foo(X))
+    let query: Goals = Cons(
+        Compound("nonvar", Cons(Compound("foo", Cons(Var("X"), Nil)), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "nonvar(foo(X)) should succeed") }
+    }
+    return
+}
+
+let test_nonvar_unbound_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: nonvar(X) where X is unbound
+    let query: Goals = Cons(
+        Compound("nonvar", Cons(Var("X"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "nonvar(X) should fail for unbound X") }
+    }
+    return
+}
+
+let test_nonvar_bound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo, nonvar(X)
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+    let g2: Term = Compound("nonvar", Cons(Var("X"), Nil))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "nonvar(X) should succeed when X is bound") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for atom/1
+// =============================================================================
+
+let test_atom_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: atom(foo)
+    let query: Goals = Cons(
+        Compound("atom", Cons(Atom("foo"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "atom(foo) should succeed") }
+    }
+    return
+}
+
+let test_atom_empty_list: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: atom([])
+    let query: Goals = Cons(
+        Compound("atom", Cons(Atom(EMPTY_LIST), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "atom([]) should succeed") }
+    }
+    return
+}
+
+let test_atom_number_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: atom(42)
+    let query: Goals = Cons(
+        Compound("atom", Cons(Num(42), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "atom(42) should fail") }
+    }
+    return
+}
+
+let test_atom_compound_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: atom(foo(x))
+    let query: Goals = Cons(
+        Compound("atom", Cons(Compound("foo", Cons(Atom("x"), Nil)), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "atom(foo(x)) should fail") }
+    }
+    return
+}
+
+let test_atom_var_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: atom(X) where X is unbound
+    let query: Goals = Cons(
+        Compound("atom", Cons(Var("X"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "atom(X) should fail for unbound X") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for number/1
+// =============================================================================
+
+let test_number_number: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: number(42)
+    let query: Goals = Cons(
+        Compound("number", Cons(Num(42), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "number(42) should succeed") }
+    }
+    return
+}
+
+let test_number_negative: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: number(-7)
+    let query: Goals = Cons(
+        Compound("number", Cons(Num(-7), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "number(-7) should succeed") }
+    }
+    return
+}
+
+let test_number_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: number(foo)
+    let query: Goals = Cons(
+        Compound("number", Cons(Atom("foo"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "number(foo) should fail") }
+    }
+    return
+}
+
+let test_number_var_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: number(X) where X is unbound
+    let query: Goals = Cons(
+        Compound("number", Cons(Var("X"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "number(X) should fail for unbound X") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for compound/1
+// =============================================================================
+
+let test_compound_compound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: compound(foo(x, y))
+    let query: Goals = Cons(
+        Compound("compound", Cons(
+            Compound("foo", Cons(Atom("x"), Cons(Atom("y"), Nil))),
+            Nil
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "compound(foo(x,y)) should succeed") }
+    }
+    return
+}
+
+let test_compound_list: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: compound([1, 2, 3])
+    let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let query: Goals = Cons(
+        Compound("compound", Cons(list123, Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "compound([1,2,3]) should succeed") }
+    }
+    return
+}
+
+let test_compound_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: compound(foo)
+    let query: Goals = Cons(
+        Compound("compound", Cons(Atom("foo"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "compound(foo) should fail") }
+    }
+    return
+}
+
+let test_compound_number_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: compound(42)
+    let query: Goals = Cons(
+        Compound("compound", Cons(Num(42), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "compound(42) should fail") }
+    }
+    return
+}
+
+let test_compound_var_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: compound(X) where X is unbound
+    let query: Goals = Cons(
+        Compound("compound", Cons(Var("X"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "compound(X) should fail for unbound X") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for is_list/1
+// =============================================================================
+
+let test_is_list_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: is_list([])
+    let query: Goals = Cons(
+        Compound("is_list", Cons(Atom(EMPTY_LIST), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "is_list([]) should succeed") }
+    }
+    return
+}
+
+let test_is_list_proper: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: is_list([1, 2, 3])
+    let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let query: Goals = Cons(
+        Compound("is_list", Cons(list123, Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "is_list([1,2,3]) should succeed") }
+    }
+    return
+}
+
+let test_is_list_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: is_list(foo)
+    let query: Goals = Cons(
+        Compound("is_list", Cons(Atom("foo"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "is_list(foo) should fail") }
+    }
+    return
+}
+
+let test_is_list_improper_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: is_list([1 | foo]) - improper list
+    let improper: Term = Compound(LIST_CONS, Cons(Num(1), Cons(Atom("foo"), Nil)))
+    let query: Goals = Cons(
+        Compound("is_list", Cons(improper, Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "is_list([1|foo]) should fail (improper list)") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for functor/3
+// =============================================================================
+
+let test_functor_decompose_compound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: functor(foo(a, b), Name, Arity)
+    let query: Goals = Cons(
+        Compound("functor", Cons(
+            Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil))),
+            Cons(Var("Name"), Cons(Var("Arity"), Nil))
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let name: Term = apply(subst, Var("Name"))
+            let arity: Term = apply(subst, Var("Arity"))
+            assert(term_equals(name, Atom("foo")), "Name should be foo")
+            assert(term_equals(arity, Num(2)), "Arity should be 2")
+        }
+        _ => { assert(false, "functor(foo(a,b), Name, Arity) should succeed") }
+    }
+    return
+}
+
+let test_functor_decompose_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: functor(hello, Name, Arity)
+    let query: Goals = Cons(
+        Compound("functor", Cons(
+            Atom("hello"),
+            Cons(Var("Name"), Cons(Var("Arity"), Nil))
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let name: Term = apply(subst, Var("Name"))
+            let arity: Term = apply(subst, Var("Arity"))
+            assert(term_equals(name, Atom("hello")), "Name should be hello")
+            assert(term_equals(arity, Num(0)), "Arity should be 0")
+        }
+        _ => { assert(false, "functor(hello, Name, Arity) should succeed") }
+    }
+    return
+}
+
+let test_functor_decompose_number: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: functor(42, Name, Arity)
+    let query: Goals = Cons(
+        Compound("functor", Cons(
+            Num(42),
+            Cons(Var("Name"), Cons(Var("Arity"), Nil))
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let name: Term = apply(subst, Var("Name"))
+            let arity: Term = apply(subst, Var("Arity"))
+            assert(term_equals(name, Num(42)), "Name should be 42")
+            assert(term_equals(arity, Num(0)), "Arity should be 0")
+        }
+        _ => { assert(false, "functor(42, Name, Arity) should succeed") }
+    }
+    return
+}
+
+let test_functor_construct_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: functor(T, hello, 0)
+    let query: Goals = Cons(
+        Compound("functor", Cons(
+            Var("T"),
+            Cons(Atom("hello"), Cons(Num(0), Nil))
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let t: Term = apply(subst, Var("T"))
+            assert(term_equals(t, Atom("hello")), "T should be hello")
+        }
+        _ => { assert(false, "functor(T, hello, 0) should succeed") }
+    }
+    return
+}
+
+let test_functor_construct_compound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: functor(T, foo, 2)
+    let query: Goals = Cons(
+        Compound("functor", Cons(
+            Var("T"),
+            Cons(Atom("foo"), Cons(Num(2), Nil))
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let t: Term = apply(subst, Var("T"))
+            // T should be foo(_G0, _G1)
+            match t {
+                Compound(name, args) => {
+                    assert(name == "foo", "Functor should be foo")
+                    assert(list_length(args) == 2, "Should have 2 arguments")
+                }
+                _ => { assert(false, "T should be a compound term") }
+            }
+        }
+        _ => { assert(false, "functor(T, foo, 2) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for arg/3
+// =============================================================================
+
+let test_arg_first: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: arg(1, foo(a, b, c), X)
+    let query: Goals = Cons(
+        Compound("arg", Cons(
+            Num(1),
+            Cons(
+                Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
+                Cons(Var("X"), Nil)
+            )
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("a")), "X should be a")
+        }
+        _ => { assert(false, "arg(1, foo(a,b,c), X) should succeed") }
+    }
+    return
+}
+
+let test_arg_second: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: arg(2, foo(a, b, c), X)
+    let query: Goals = Cons(
+        Compound("arg", Cons(
+            Num(2),
+            Cons(
+                Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
+                Cons(Var("X"), Nil)
+            )
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("b")), "X should be b")
+        }
+        _ => { assert(false, "arg(2, foo(a,b,c), X) should succeed") }
+    }
+    return
+}
+
+let test_arg_third: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: arg(3, foo(a, b, c), X)
+    let query: Goals = Cons(
+        Compound("arg", Cons(
+            Num(3),
+            Cons(
+                Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
+                Cons(Var("X"), Nil)
+            )
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("c")), "X should be c")
+        }
+        _ => { assert(false, "arg(3, foo(a,b,c), X) should succeed") }
+    }
+    return
+}
+
+let test_arg_zero_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: arg(0, foo(a), X)
+    let query: Goals = Cons(
+        Compound("arg", Cons(
+            Num(0),
+            Cons(
+                Compound("foo", Cons(Atom("a"), Nil)),
+                Cons(Var("X"), Nil)
+            )
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "arg(0, foo(a), X) should fail") }
+    }
+    return
+}
+
+let test_arg_out_of_range_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: arg(4, foo(a, b, c), X)
+    let query: Goals = Cons(
+        Compound("arg", Cons(
+            Num(4),
+            Cons(
+                Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
+                Cons(Var("X"), Nil)
+            )
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "arg(4, foo(a,b,c), X) should fail (out of range)") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for =../2 (univ)
+// =============================================================================
+
+let test_univ_decompose_compound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo(a, b) =.. L
+    let query: Goals = Cons(
+        Compound("=..", Cons(
+            Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil))),
+            Cons(Var("L"), Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let l: Term = apply(subst, Var("L"))
+            let expected: Term = list_to_term(Cons(Atom("foo"), Cons(Atom("a"), Cons(Atom("b"), Nil))))
+            assert(term_equals(l, expected), "L should be [foo, a, b]")
+        }
+        _ => { assert(false, "foo(a, b) =.. L should succeed") }
+    }
+    return
+}
+
+let test_univ_decompose_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: hello =.. L
+    let query: Goals = Cons(
+        Compound("=..", Cons(
+            Atom("hello"),
+            Cons(Var("L"), Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let l: Term = apply(subst, Var("L"))
+            let expected: Term = list_to_term(Cons(Atom("hello"), Nil))
+            assert(term_equals(l, expected), "L should be [hello]")
+        }
+        _ => { assert(false, "hello =.. L should succeed") }
+    }
+    return
+}
+
+let test_univ_construct_compound: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: T =.. [foo, 1, 2]
+    let list_term: Term = list_to_term(Cons(Atom("foo"), Cons(Num(1), Cons(Num(2), Nil))))
+    let query: Goals = Cons(
+        Compound("=..", Cons(
+            Var("T"),
+            Cons(list_term, Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let t: Term = apply(subst, Var("T"))
+            let expected: Term = Compound("foo", Cons(Num(1), Cons(Num(2), Nil)))
+            assert(term_equals(t, expected), "T should be foo(1, 2)")
+        }
+        _ => { assert(false, "T =.. [foo, 1, 2] should succeed") }
+    }
+    return
+}
+
+let test_univ_construct_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: T =.. [hello]
+    let list_term: Term = list_to_term(Cons(Atom("hello"), Nil))
+    let query: Goals = Cons(
+        Compound("=..", Cons(
+            Var("T"),
+            Cons(list_term, Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let t: Term = apply(subst, Var("T"))
+            assert(term_equals(t, Atom("hello")), "T should be hello")
+        }
+        _ => { assert(false, "T =.. [hello] should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for copy_term/2
+// =============================================================================
+
+let test_copy_term_ground: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: copy_term(foo(1, 2), X)
+    let query: Goals = Cons(
+        Compound("copy_term", Cons(
+            Compound("foo", Cons(Num(1), Cons(Num(2), Nil))),
+            Cons(Var("X"), Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            let expected: Term = Compound("foo", Cons(Num(1), Cons(Num(2), Nil)))
+            assert(term_equals(x, expected), "X should be foo(1, 2)")
+        }
+        _ => { assert(false, "copy_term(foo(1, 2), X) should succeed") }
+    }
+    return
+}
+
+let test_copy_term_with_vars: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: copy_term(foo(A, B), X)
+    // A and B should become fresh variables in X
+    let query: Goals = Cons(
+        Compound("copy_term", Cons(
+            Compound("foo", Cons(Var("A"), Cons(Var("B"), Nil))),
+            Cons(Var("X"), Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            // X should be foo(_C0, _C1) or similar with fresh vars
+            match x {
+                Compound(name, args) => {
+                    assert(name == "foo", "Functor should be foo")
+                    assert(list_length(args) == 2, "Should have 2 arguments")
+                }
+                _ => { assert(false, "X should be a compound term") }
+            }
+        }
+        _ => { assert(false, "copy_term(foo(A, B), X) should succeed") }
+    }
+    return
+}
+
+let test_copy_term_shared_vars: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: copy_term(foo(A, A), X)
+    // The shared variable A should become a single fresh variable in X
+    let query: Goals = Cons(
+        Compound("copy_term", Cons(
+            Compound("foo", Cons(Var("A"), Cons(Var("A"), Nil))),
+            Cons(Var("X"), Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            // X should be foo(_C0, _C0) where both args are the same variable
+            match x {
+                Compound(name, args) => {
+                    assert(name == "foo", "Functor should be foo")
+                    match args {
+                        Cons(arg1, Cons(arg2, Nil)) => {
+                            assert(term_equals(arg1, arg2), "Both arguments should be the same variable")
+                        }
+                        _ => { assert(false, "Should have 2 arguments") }
+                    }
+                }
+                _ => { assert(false, "X should be a compound term") }
+            }
+        }
+        _ => { assert(false, "copy_term(foo(A, A), X) should succeed") }
+    }
+    return
+}
+
+let test_copy_term_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: copy_term(hello, X)
+    let query: Goals = Cons(
+        Compound("copy_term", Cons(
+            Atom("hello"),
+            Cons(Var("X"), Nil)
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("hello")), "X should be hello")
+        }
+        _ => { assert(false, "copy_term(hello, X) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for call/1
+// =============================================================================
+
+let test_call_true: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: call(true)
+    let query: Goals = Cons(
+        Compound("call", Cons(Atom("true"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "call(true) should succeed") }
+    }
+    return
+}
+
+let test_call_fail: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: call(fail)
+    let query: Goals = Cons(
+        Compound("call", Cons(Atom("fail"), Nil)),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "call(fail) should fail") }
+    }
+    return
+}
+
+let test_call_user_predicate: fn() -> void = fn() -> void {
+    let prog: Program = test_prog()
+
+    // Query: call(foo(X))
+    let query: Goals = Cons(
+        Compound("call", Cons(
+            Compound("foo", Cons(Var("X"), Nil)),
+            Nil
+        )),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("a")), "X should be a (first solution)")
+        }
+        _ => { assert(false, "call(foo(X)) should succeed") }
+    }
+    return
+}
+
+let test_call_with_bound_goal: fn() -> void = fn() -> void {
+    let prog: Program = test_prog()
+
+    // Query: G = foo(X), call(G)
+    let g1: Term = Compound("=", Cons(Var("G"), Cons(Compound("foo", Cons(Var("X"), Nil)), Nil)))
+    let g2: Term = Compound("call", Cons(Var("G"), Nil))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("a")), "X should be a")
+        }
+        _ => { assert(false, "G = foo(X), call(G) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Combined Tests
+// =============================================================================
+
+let test_type_predicates_combined: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo, atom(X), nonvar(X)
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+    let g2: Term = Compound("atom", Cons(Var("X"), Nil))
+    let g3: Term = Compound("nonvar", Cons(Var("X"), Nil))
+    let query: Goals = Cons(g1, Cons(g2, Cons(g3, Nil)))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x: Term = apply(subst, Var("X"))
+            assert(term_equals(x, Atom("foo")), "X should be foo")
+        }
+        _ => { assert(false, "X = foo, atom(X), nonvar(X) should succeed") }
+    }
+    return
+}
+
+let test_functor_and_arg: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: functor(foo(a, b), Name, Arity), arg(1, foo(a, b), First)
+    let g1: Term = Compound("functor", Cons(
+        Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil))),
+        Cons(Var("Name"), Cons(Var("Arity"), Nil))
+    ))
+    let g2: Term = Compound("arg", Cons(
+        Num(1),
+        Cons(
+            Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil))),
+            Cons(Var("First"), Nil)
+        )
+    ))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let name: Term = apply(subst, Var("Name"))
+            let arity: Term = apply(subst, Var("Arity"))
+            let first: Term = apply(subst, Var("First"))
+            assert(term_equals(name, Atom("foo")), "Name should be foo")
+            assert(term_equals(arity, Num(2)), "Arity should be 2")
+            assert(term_equals(first, Atom("a")), "First should be a")
+        }
+        _ => { assert(false, "Combined functor and arg query should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Helper Functions
+// =============================================================================
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}

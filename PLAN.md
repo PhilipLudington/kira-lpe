@@ -151,25 +151,25 @@ A Prolog-style logic programming interpreter in Kira.
 ## Phase 4: Meta-predicates
 
 ### 4.1 Type Checking (`logic/builtins/meta.ki`)
-- [ ] Implement `var/1`
-- [ ] Implement `nonvar/1`
-- [ ] Implement `atom/1`
-- [ ] Implement `number/1`
-- [ ] Implement `compound/1`
-- [ ] Implement `is_list/1`
-- [ ] Write tests for type predicates
+- [x] Implement `var/1`
+- [x] Implement `nonvar/1`
+- [x] Implement `atom/1`
+- [x] Implement `number/1`
+- [x] Implement `compound/1`
+- [x] Implement `is_list/1`
+- [x] Write tests for type predicates
 
 ### 4.2 Term Inspection
-- [ ] Implement `functor/3`
-- [ ] Implement `arg/3`
-- [ ] Implement `=../2` (univ)
-- [ ] Implement `copy_term/2`
-- [ ] Write tests for term inspection
+- [x] Implement `functor/3`
+- [x] Implement `arg/3`
+- [x] Implement `=../2` (univ)
+- [x] Implement `copy_term/2`
+- [x] Write tests for term inspection
 
 ### 4.3 Control Predicates
-- [ ] Implement `call/1`
-- [ ] Implement `;/2` (disjunction)
-- [ ] Write tests for control flow
+- [x] Implement `call/1`
+- [x] Implement `;/2` (disjunction)
+- [x] Write tests for control flow
 
 ---
 

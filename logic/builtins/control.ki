@@ -10,6 +10,7 @@ import logic.substitution
 import logic.unify
 import logic.builtins.arithmetic
 import logic.builtins.lists
+import logic.builtins.meta
 
 // -----------------------------------------------------------------------------
 // Types
@@ -101,7 +102,16 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                         match arith_result {
                             BNotBuiltin => {
                                 // Try list builtins
-                                return try_list_builtin(goal, rest_goals, subst)
+                                let list_result: BuiltinResult = try_list_builtin(goal, rest_goals, subst)
+                                match list_result {
+                                    BNotBuiltin => {
+                                        // Try meta builtins
+                                        return try_meta_builtin(goal, rest_goals, subst)
+                                    }
+                                    _ => {
+                                        return list_result
+                                    }
+                                }
                             }
                             _ => {
                                 return arith_result
