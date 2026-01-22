@@ -1,0 +1,782 @@
+// tests/test_unify.ki - Tests for Unification Algorithm
+//
+// Tests cover: occurs check, unification of terms, unification of lists,
+// and various failure cases.
+
+module tests.test_unify
+
+import logic.term
+import logic.substitution
+import logic.unify
+
+// -----------------------------------------------------------------------------
+// Test: Occurs Check
+// -----------------------------------------------------------------------------
+
+let test_occurs_check_same_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let result: bool = occurs_check("X", Var("X"), subst)
+    assert(result, "X should occur in X")
+    return
+}
+
+let test_occurs_check_different_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let result: bool = occurs_check("X", Var("Y"), subst)
+    assert(not result, "X should not occur in Y (unbound)")
+    return
+}
+
+let test_occurs_check_atom: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let result: bool = occurs_check("X", Atom("foo"), subst)
+    assert(not result, "X should not occur in atom")
+    return
+}
+
+let test_occurs_check_num: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let result: bool = occurs_check("X", Num(42), subst)
+    assert(not result, "X should not occur in number")
+    return
+}
+
+let test_occurs_check_compound_with_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // f(X)
+    let term: Term = Compound("f", Cons(Var("X"), Nil))
+    let result: bool = occurs_check("X", term, subst)
+    assert(result, "X should occur in f(X)")
+    return
+}
+
+let test_occurs_check_compound_without_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // f(Y)
+    let term: Term = Compound("f", Cons(Var("Y"), Nil))
+    let result: bool = occurs_check("X", term, subst)
+    assert(not result, "X should not occur in f(Y)")
+    return
+}
+
+let test_occurs_check_nested_compound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // f(g(h(X)))
+    let h_x: Term = Compound("h", Cons(Var("X"), Nil))
+    let g_h_x: Term = Compound("g", Cons(h_x, Nil))
+    let term: Term = Compound("f", Cons(g_h_x, Nil))
+    let result: bool = occurs_check("X", term, subst)
+    assert(result, "X should occur in f(g(h(X)))")
+    return
+}
+
+let test_occurs_check_with_substitution: fn() -> void = fn() -> void {
+    // subst: {Y -> X}
+    // occurs_check("X", Y, subst) should be true because Y -> X
+    let subst: Substitution = bind(empty_subst(), "Y", Var("X"))
+    let result: bool = occurs_check("X", Var("Y"), subst)
+    assert(result, "X should occur in Y when Y -> X")
+    return
+}
+
+let test_occurs_check_chain: fn() -> void = fn() -> void {
+    // subst: {Y -> Z, Z -> X}
+    // occurs_check("X", Y, subst) should be true
+    let subst: Substitution = empty_subst()
+    let subst2: Substitution = bind(subst, "Z", Var("X"))
+    let subst3: Substitution = bind(subst2, "Y", Var("Z"))
+    let result: bool = occurs_check("X", Var("Y"), subst3)
+    assert(result, "X should occur in Y through chain Y -> Z -> X")
+    return
+}
+
+let test_occurs_check_in_list: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // [1, X, 3]
+    let list: Term = list_to_term(Cons(Num(1), Cons(Var("X"), Cons(Num(3), Nil))))
+    let result: bool = occurs_check("X", list, subst)
+    assert(result, "X should occur in [1, X, 3]")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unification - Identical Terms
+// -----------------------------------------------------------------------------
+
+let test_unify_identical_atoms: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Atom("foo"), Atom("foo"), subst) {
+        Some(result) => {
+            assert(is_empty(result), "Unifying identical atoms should give empty subst")
+        }
+        None => { assert(false, "Identical atoms should unify") }
+    }
+    return
+}
+
+let test_unify_identical_nums: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Num(42), Num(42), subst) {
+        Some(result) => {
+            assert(is_empty(result), "Unifying identical numbers should give empty subst")
+        }
+        None => { assert(false, "Identical numbers should unify") }
+    }
+    return
+}
+
+let test_unify_identical_vars: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Var("X"), Var("X"), subst) {
+        Some(result) => {
+            assert(is_empty(result), "Unifying identical vars should give empty subst")
+        }
+        None => { assert(false, "Identical variables should unify") }
+    }
+    return
+}
+
+let test_unify_identical_compound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let term: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    match unify(term, term, subst) {
+        Some(result) => {
+            assert(is_empty(result), "Unifying identical compounds should give empty subst")
+        }
+        None => { assert(false, "Identical compounds should unify") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unification - Variable Binding
+// -----------------------------------------------------------------------------
+
+let test_unify_var_with_atom: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Var("X"), Atom("foo"), subst) {
+        Some(result) => {
+            match lookup(result, "X") {
+                Some(value) => {
+                    assert(term_equals(value, Atom("foo")), "X should be bound to foo")
+                }
+                None => { assert(false, "X should be bound") }
+            }
+        }
+        None => { assert(false, "Var should unify with atom") }
+    }
+    return
+}
+
+let test_unify_atom_with_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Atom("foo"), Var("X"), subst) {
+        Some(result) => {
+            match lookup(result, "X") {
+                Some(value) => {
+                    assert(term_equals(value, Atom("foo")), "X should be bound to foo")
+                }
+                None => { assert(false, "X should be bound") }
+            }
+        }
+        None => { assert(false, "Atom should unify with var") }
+    }
+    return
+}
+
+let test_unify_var_with_num: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Var("X"), Num(42), subst) {
+        Some(result) => {
+            match lookup(result, "X") {
+                Some(value) => {
+                    assert(term_equals(value, Num(42)), "X should be bound to 42")
+                }
+                None => { assert(false, "X should be bound") }
+            }
+        }
+        None => { assert(false, "Var should unify with number") }
+    }
+    return
+}
+
+let test_unify_var_with_compound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let term: Term = Compound("foo", Cons(Atom("a"), Nil))
+    match unify(Var("X"), term, subst) {
+        Some(result) => {
+            match lookup(result, "X") {
+                Some(value) => {
+                    assert(term_equals(value, term), "X should be bound to foo(a)")
+                }
+                None => { assert(false, "X should be bound") }
+            }
+        }
+        None => { assert(false, "Var should unify with compound") }
+    }
+    return
+}
+
+let test_unify_two_different_vars: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Var("X"), Var("Y"), subst) {
+        Some(result) => {
+            // X should be bound to Y (or Y to X, either is valid)
+            match lookup(result, "X") {
+                Some(value) => {
+                    assert(term_equals(value, Var("Y")), "X should be bound to Y")
+                }
+                None => { assert(false, "X should be bound") }
+            }
+        }
+        None => { assert(false, "Two different vars should unify") }
+    }
+    return
+}
+
+let test_unify_var_already_bound: fn() -> void = fn() -> void {
+    // X is already bound to 1, unify X with 1 should succeed
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    match unify(Var("X"), Num(1), subst) {
+        Some(_) => { return }
+        None => { assert(false, "Bound var should unify with its value") }
+    }
+    return
+}
+
+let test_unify_var_bound_to_different: fn() -> void = fn() -> void {
+    // X is already bound to 1, unify X with 2 should fail
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    match unify(Var("X"), Num(2), subst) {
+        None => { return }
+        Some(_) => { assert(false, "Bound var should not unify with different value") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unification - Compound Terms
+// -----------------------------------------------------------------------------
+
+let test_unify_compound_same_functor: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // foo(X, bar) = foo(1, Y)
+    let t1: Term = Compound("foo", Cons(Var("X"), Cons(Atom("bar"), Nil)))
+    let t2: Term = Compound("foo", Cons(Num(1), Cons(Var("Y"), Nil)))
+
+    match unify(t1, t2, subst) {
+        Some(result) => {
+            // X should be 1, Y should be bar
+            let x_val: Term = apply(result, Var("X"))
+            let y_val: Term = apply(result, Var("Y"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+            assert(term_equals(y_val, Atom("bar")), "Y should be bar")
+        }
+        None => { assert(false, "Compounds with same functor should unify") }
+    }
+    return
+}
+
+let test_unify_compound_different_functor: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // foo(X) != bar(X)
+    let t1: Term = Compound("foo", Cons(Var("X"), Nil))
+    let t2: Term = Compound("bar", Cons(Var("X"), Nil))
+
+    match unify(t1, t2, subst) {
+        None => { return }
+        Some(_) => { assert(false, "Different functors should not unify") }
+    }
+    return
+}
+
+let test_unify_compound_different_arity: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // foo(X) != foo(X, Y)
+    let t1: Term = Compound("foo", Cons(Var("X"), Nil))
+    let t2: Term = Compound("foo", Cons(Var("X"), Cons(Var("Y"), Nil)))
+
+    match unify(t1, t2, subst) {
+        None => { return }
+        Some(_) => { assert(false, "Different arities should not unify") }
+    }
+    return
+}
+
+let test_unify_nested_compound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // foo(bar(X), Y) = foo(bar(1), 2)
+    let inner1: Term = Compound("bar", Cons(Var("X"), Nil))
+    let t1: Term = Compound("foo", Cons(inner1, Cons(Var("Y"), Nil)))
+    let inner2: Term = Compound("bar", Cons(Num(1), Nil))
+    let t2: Term = Compound("foo", Cons(inner2, Cons(Num(2), Nil)))
+
+    match unify(t1, t2, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            let y_val: Term = apply(result, Var("Y"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+            assert(term_equals(y_val, Num(2)), "Y should be 2")
+        }
+        None => { assert(false, "Nested compounds should unify") }
+    }
+    return
+}
+
+let test_unify_repeated_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // foo(X, X) = foo(1, 1) should succeed
+    let t1: Term = Compound("foo", Cons(Var("X"), Cons(Var("X"), Nil)))
+    let t2: Term = Compound("foo", Cons(Num(1), Cons(Num(1), Nil)))
+
+    match unify(t1, t2, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+        }
+        None => { assert(false, "foo(X, X) = foo(1, 1) should unify") }
+    }
+    return
+}
+
+let test_unify_repeated_var_conflict: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // foo(X, X) = foo(1, 2) should fail (X can't be both 1 and 2)
+    let t1: Term = Compound("foo", Cons(Var("X"), Cons(Var("X"), Nil)))
+    let t2: Term = Compound("foo", Cons(Num(1), Cons(Num(2), Nil)))
+
+    match unify(t1, t2, subst) {
+        None => { return }
+        Some(_) => { assert(false, "foo(X, X) = foo(1, 2) should not unify") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unification - Failure Cases
+// -----------------------------------------------------------------------------
+
+let test_unify_different_atoms: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Atom("foo"), Atom("bar"), subst) {
+        None => { return }
+        Some(_) => { assert(false, "Different atoms should not unify") }
+    }
+    return
+}
+
+let test_unify_different_nums: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Num(1), Num(2), subst) {
+        None => { return }
+        Some(_) => { assert(false, "Different numbers should not unify") }
+    }
+    return
+}
+
+let test_unify_atom_with_num: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify(Atom("42"), Num(42), subst) {
+        None => { return }
+        Some(_) => { assert(false, "Atom should not unify with number") }
+    }
+    return
+}
+
+let test_unify_atom_with_compound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let compound: Term = Compound("foo", Nil)
+    match unify(Atom("foo"), compound, subst) {
+        None => { return }
+        Some(_) => { assert(false, "Atom should not unify with compound") }
+    }
+    return
+}
+
+let test_unify_num_with_compound: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let compound: Term = Compound("foo", Cons(Num(1), Nil))
+    match unify(Num(1), compound, subst) {
+        None => { return }
+        Some(_) => { assert(false, "Number should not unify with compound") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unification - Occurs Check
+// -----------------------------------------------------------------------------
+
+let test_unify_occurs_check_simple: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // X = f(X) should fail due to occurs check
+    let term: Term = Compound("f", Cons(Var("X"), Nil))
+    match unify(Var("X"), term, subst) {
+        None => { return }
+        Some(_) => { assert(false, "X = f(X) should fail occurs check") }
+    }
+    return
+}
+
+let test_unify_occurs_check_nested: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // X = f(g(X)) should fail
+    let g_x: Term = Compound("g", Cons(Var("X"), Nil))
+    let term: Term = Compound("f", Cons(g_x, Nil))
+    match unify(Var("X"), term, subst) {
+        None => { return }
+        Some(_) => { assert(false, "X = f(g(X)) should fail occurs check") }
+    }
+    return
+}
+
+let test_unify_occurs_check_list: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // X = [1, X, 3] should fail
+    let list: Term = list_to_term(Cons(Num(1), Cons(Var("X"), Cons(Num(3), Nil))))
+    match unify(Var("X"), list, subst) {
+        None => { return }
+        Some(_) => { assert(false, "X = [1, X, 3] should fail occurs check") }
+    }
+    return
+}
+
+let test_unify_occurs_check_indirect: fn() -> void = fn() -> void {
+    // X = Y, Y = f(X) should fail
+    // First unify X with Y, then try to unify Y with f(X)
+    let subst: Substitution = empty_subst()
+    match unify(Var("X"), Var("Y"), subst) {
+        Some(subst2) => {
+            // Now X -> Y
+            // Try Y = f(X), which is really Y = f(Y) through X
+            let term: Term = Compound("f", Cons(Var("X"), Nil))
+            match unify(Var("Y"), term, subst2) {
+                None => { return }
+                Some(_) => { assert(false, "Y = f(X) where X -> Y should fail occurs check") }
+            }
+        }
+        None => { assert(false, "X = Y should succeed") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unification - Lists
+// -----------------------------------------------------------------------------
+
+let test_unify_empty_lists: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let empty1: Term = Atom("[]")
+    let empty2: Term = Atom("[]")
+    match unify(empty1, empty2, subst) {
+        Some(result) => {
+            assert(is_empty(result), "Empty lists should unify with empty subst")
+        }
+        None => { assert(false, "Empty lists should unify") }
+    }
+    return
+}
+
+let test_unify_list_with_var: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // X = [1, 2, 3]
+    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    match unify(Var("X"), list, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            assert(term_equals(x_val, list), "X should be bound to [1, 2, 3]")
+        }
+        None => { assert(false, "Var should unify with list") }
+    }
+    return
+}
+
+let test_unify_lists_same_length: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // [X, 2] = [1, Y]
+    let list1: Term = list_to_term(Cons(Var("X"), Cons(Num(2), Nil)))
+    let list2: Term = list_to_term(Cons(Num(1), Cons(Var("Y"), Nil)))
+
+    match unify(list1, list2, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            let y_val: Term = apply(result, Var("Y"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+            assert(term_equals(y_val, Num(2)), "Y should be 2")
+        }
+        None => { assert(false, "Lists should unify") }
+    }
+    return
+}
+
+let test_unify_lists_different_length: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // [1, 2] != [1, 2, 3]
+    let list1: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
+    let list2: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+
+    match unify(list1, list2, subst) {
+        None => { return }
+        Some(_) => { assert(false, "Lists of different length should not unify") }
+    }
+    return
+}
+
+let test_unify_head_tail: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // [H | T] = [1, 2, 3]
+    let pattern: Term = cons(Var("H"), Var("T"))
+    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+
+    match unify(pattern, list, subst) {
+        Some(result) => {
+            let h_val: Term = apply(result, Var("H"))
+            let t_val: Term = apply(result, Var("T"))
+            assert(term_equals(h_val, Num(1)), "H should be 1")
+            let expected_tail: Term = list_to_term(Cons(Num(2), Cons(Num(3), Nil)))
+            assert(term_equals(t_val, expected_tail), "T should be [2, 3]")
+        }
+        None => { assert(false, "[H | T] = [1, 2, 3] should unify") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Unify List (pairwise list unification)
+// -----------------------------------------------------------------------------
+
+let test_unify_list_empty: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    match unify_list(Nil, Nil, subst) {
+        Some(result) => {
+            assert(is_empty(result), "Empty lists should unify with empty subst")
+        }
+        None => { assert(false, "Empty lists should unify") }
+    }
+    return
+}
+
+let test_unify_list_single: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let ts1: List[Term] = Cons(Var("X"), Nil)
+    let ts2: List[Term] = Cons(Num(1), Nil)
+
+    match unify_list(ts1, ts2, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+        }
+        None => { assert(false, "[X] and [1] should unify") }
+    }
+    return
+}
+
+let test_unify_list_multiple: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let ts1: List[Term] = Cons(Var("X"), Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let ts2: List[Term] = Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil)))
+
+    match unify_list(ts1, ts2, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            let y_val: Term = apply(result, Var("Y"))
+            let z_val: Term = apply(result, Var("Z"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+            assert(term_equals(y_val, Num(2)), "Y should be 2")
+            assert(term_equals(z_val, Num(3)), "Z should be 3")
+        }
+        None => { assert(false, "[X, Y, Z] and [1, 2, 3] should unify") }
+    }
+    return
+}
+
+let test_unify_list_different_lengths: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    let ts1: List[Term] = Cons(Var("X"), Nil)
+    let ts2: List[Term] = Cons(Num(1), Cons(Num(2), Nil))
+
+    match unify_list(ts1, ts2, subst) {
+        None => { return }
+        Some(_) => { assert(false, "Lists of different lengths should not unify") }
+    }
+    return
+}
+
+let test_unify_list_failure_propagates: fn() -> void = fn() -> void {
+    let subst: Substitution = empty_subst()
+    // [X, X] with [1, 2] should fail (X can't be both)
+    let ts1: List[Term] = Cons(Var("X"), Cons(Var("X"), Nil))
+    let ts2: List[Term] = Cons(Num(1), Cons(Num(2), Nil))
+
+    match unify_list(ts1, ts2, subst) {
+        None => { return }
+        Some(_) => { assert(false, "[X, X] with [1, 2] should not unify") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Complex/Real-World Scenarios
+// -----------------------------------------------------------------------------
+
+let test_unify_append_pattern: fn() -> void = fn() -> void {
+    // Simulates matching append([], L, L)
+    // Goal: append([], [1, 2], R)
+    // Clause head: append([], L, L)
+    // Should unify with: L = [1, 2], R = L = [1, 2]
+
+    let subst: Substitution = empty_subst()
+
+    // First: [] = []
+    let empty1: Term = Atom("[]")
+    let empty2: Term = Atom("[]")
+
+    match unify(empty1, empty2, subst) {
+        Some(subst2) => {
+            // Second: L = [1, 2]
+            let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
+            match unify(Var("L"), list, subst2) {
+                Some(subst3) => {
+                    // Third: R = L (which is [1, 2])
+                    match unify(Var("R"), Var("L"), subst3) {
+                        Some(subst4) => {
+                            let r_val: Term = apply(subst4, Var("R"))
+                            assert(term_equals(r_val, list), "R should be [1, 2]")
+                        }
+                        None => { assert(false, "R = L should succeed") }
+                    }
+                }
+                None => { assert(false, "L = [1, 2] should succeed") }
+            }
+        }
+        None => { assert(false, "[] = [] should succeed") }
+    }
+    return
+}
+
+let test_unify_parent_rule: fn() -> void = fn() -> void {
+    // Simulates: parent(tom, X) matches parent(tom, bob)
+    let subst: Substitution = empty_subst()
+
+    let goal: Term = Compound("parent", Cons(Atom("tom"), Cons(Var("X"), Nil)))
+    let fact: Term = Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil)))
+
+    match unify(goal, fact, subst) {
+        Some(result) => {
+            let x_val: Term = apply(result, Var("X"))
+            assert(term_equals(x_val, Atom("bob")), "X should be bob")
+        }
+        None => { assert(false, "parent(tom, X) should unify with parent(tom, bob)") }
+    }
+    return
+}
+
+let test_unify_symmetry: fn() -> void = fn() -> void {
+    // Unification should be symmetric: unify(A, B) iff unify(B, A)
+    let subst: Substitution = empty_subst()
+
+    let t1: Term = Compound("foo", Cons(Var("X"), Cons(Num(1), Nil)))
+    let t2: Term = Compound("foo", Cons(Atom("a"), Cons(Var("Y"), Nil)))
+
+    let result1: Option[Substitution] = unify(t1, t2, subst)
+    let result2: Option[Substitution] = unify(t2, t1, subst)
+
+    // Both should succeed or both should fail
+    match (result1, result2) {
+        (Some(s1), Some(s2)) => {
+            // Both succeeded - verify they produce equivalent results
+            let x1: Term = apply(s1, Var("X"))
+            let x2: Term = apply(s2, Var("X"))
+            let y1: Term = apply(s1, Var("Y"))
+            let y2: Term = apply(s2, Var("Y"))
+            assert(term_equals(x1, x2), "X values should be equal")
+            assert(term_equals(y1, y2), "Y values should be equal")
+        }
+        (None, None) => {
+            // Both failed - OK
+            return
+        }
+        _ => {
+            assert(false, "Unification should be symmetric")
+        }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running unification tests...")
+
+    // Occurs check tests
+    test_occurs_check_same_var()
+    test_occurs_check_different_var()
+    test_occurs_check_atom()
+    test_occurs_check_num()
+    test_occurs_check_compound_with_var()
+    test_occurs_check_compound_without_var()
+    test_occurs_check_nested_compound()
+    test_occurs_check_with_substitution()
+    test_occurs_check_chain()
+    test_occurs_check_in_list()
+
+    // Identical terms
+    test_unify_identical_atoms()
+    test_unify_identical_nums()
+    test_unify_identical_vars()
+    test_unify_identical_compound()
+
+    // Variable binding
+    test_unify_var_with_atom()
+    test_unify_atom_with_var()
+    test_unify_var_with_num()
+    test_unify_var_with_compound()
+    test_unify_two_different_vars()
+    test_unify_var_already_bound()
+    test_unify_var_bound_to_different()
+
+    // Compound terms
+    test_unify_compound_same_functor()
+    test_unify_compound_different_functor()
+    test_unify_compound_different_arity()
+    test_unify_nested_compound()
+    test_unify_repeated_var()
+    test_unify_repeated_var_conflict()
+
+    // Failure cases
+    test_unify_different_atoms()
+    test_unify_different_nums()
+    test_unify_atom_with_num()
+    test_unify_atom_with_compound()
+    test_unify_num_with_compound()
+
+    // Occurs check
+    test_unify_occurs_check_simple()
+    test_unify_occurs_check_nested()
+    test_unify_occurs_check_list()
+    test_unify_occurs_check_indirect()
+
+    // Lists
+    test_unify_empty_lists()
+    test_unify_list_with_var()
+    test_unify_lists_same_length()
+    test_unify_lists_different_length()
+    test_unify_head_tail()
+
+    // Unify list (pairwise)
+    test_unify_list_empty()
+    test_unify_list_single()
+    test_unify_list_multiple()
+    test_unify_list_different_lengths()
+    test_unify_list_failure_propagates()
+
+    // Complex scenarios
+    test_unify_append_pattern()
+    test_unify_parent_rule()
+    test_unify_symmetry()
+
+    std.io.println("All unification tests passed!")
+    return
+}

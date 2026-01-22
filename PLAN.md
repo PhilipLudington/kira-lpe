@@ -25,10 +25,10 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for substitution operations
 
 ### 1.3 Unification (`logic/unify.ki`)
-- [ ] Implement `occurs_check` to detect infinite terms
-- [ ] Implement `unify` for two terms under a substitution
-- [ ] Implement `unify_list` for parallel list unification
-- [ ] Write tests: identical terms, variable binding, compound terms, failure cases, occurs check
+- [x] Implement `occurs_check` to detect infinite terms
+- [x] Implement `unify` for two terms under a substitution
+- [x] Implement `unify_list` for parallel list unification
+- [x] Write tests: identical terms, variable binding, compound terms, failure cases, occurs check
 
 ### 1.4 Clause and Program (`logic/clause.ki`, `logic/program.ki`)
 - [ ] Define `Clause` record with `head` and `body`

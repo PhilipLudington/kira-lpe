@@ -1,0 +1,219 @@
+// logic/unify.ki - Unification Algorithm
+//
+// Unification is the heart of logic programming - finding a substitution
+// that makes two terms equal. This implements Robinson's unification algorithm
+// with occurs check to prevent infinite terms.
+
+module logic.unify
+
+import logic.term
+import logic.substitution
+
+// -----------------------------------------------------------------------------
+// Occurs Check
+// -----------------------------------------------------------------------------
+
+/// Check if a variable occurs in a term.
+/// This prevents creating infinite terms like X = f(X).
+///
+/// The occurs check walks the term, following any variable bindings in the
+/// substitution, and returns true if the variable name is found anywhere
+/// in the term structure.
+///
+/// Examples:
+///   occurs_check("X", Var("X"), {}) = true
+///   occurs_check("X", Atom("foo"), {}) = false
+///   occurs_check("X", Compound("f", [Var("X")]), {}) = true
+///   occurs_check("X", Var("Y"), {Y -> X}) = true (Y is bound to X)
+pub let occurs_check: fn(string, Term, Substitution) -> bool =
+    fn(var_name: string, term: Term, subst: Substitution) -> bool {
+        // First walk the term to resolve any bound variables
+        let walked: Term = walk(subst, term)
+
+        match walked {
+            Var(v) => {
+                // If we find the same variable, it occurs
+                return v == var_name
+            }
+            Atom(_) => {
+                // Atoms don't contain variables
+                return false
+            }
+            Num(_) => {
+                // Numbers don't contain variables
+                return false
+            }
+            Compound(_, args) => {
+                // Check if variable occurs in any argument
+                return occurs_in_list(var_name, args, subst)
+            }
+        }
+    }
+
+/// Check if a variable occurs in any term in a list.
+let occurs_in_list: fn(string, List[Term], Substitution) -> bool =
+    fn(var_name: string, terms: List[Term], subst: Substitution) -> bool {
+        var current: List[Term] = terms
+        loop {
+            match current {
+                Nil => {
+                    return false
+                }
+                Cons(head, tail) => {
+                    if occurs_check(var_name, head, subst) {
+                        return true
+                    }
+                    current = tail
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Unification
+// -----------------------------------------------------------------------------
+
+/// Attempt to unify two terms under a substitution.
+/// Returns the updated substitution on success, or None on failure.
+///
+/// The unification algorithm (Robinson's algorithm):
+/// 1. Walk both terms to resolve any bound variables
+/// 2. If both are identical atoms/numbers -> succeed with current subst
+/// 3. If both are the same variable -> succeed (already unified)
+/// 4. If one is an unbound variable -> bind it (with occurs check)
+/// 5. If both are compounds with same functor/arity -> unify args pairwise
+/// 6. Otherwise -> fail
+///
+/// Examples:
+///   unify(X, 42, {}) = Some({X = 42})
+///   unify(foo, foo, {}) = Some({})
+///   unify(foo, bar, {}) = None
+///   unify(f(X, Y), f(1, 2), {}) = Some({X = 1, Y = 2})
+///   unify(X, f(X), {}) = None (occurs check fails)
+pub let unify: fn(Term, Term, Substitution) -> Option[Substitution] =
+    fn(t1: Term, t2: Term, subst: Substitution) -> Option[Substitution] {
+        // Walk both terms to resolve any bound variables
+        let t1_walked: Term = walk(subst, t1)
+        let t2_walked: Term = walk(subst, t2)
+
+        match (t1_walked, t2_walked) {
+            // Two variables with same name - already unified
+            (Var(v1), Var(v2)) => {
+                if v1 == v2 {
+                    return Some(subst)
+                }
+                // Different variables - bind one to the other
+                // No occurs check needed since a variable cannot occur in itself
+                return Some(bind(subst, v1, t2_walked))
+            }
+
+            // Variable on left - bind to right term
+            (Var(v), _) => {
+                // Occurs check: prevent X = f(X)
+                if occurs_check(v, t2_walked, subst) {
+                    return None
+                }
+                return Some(bind(subst, v, t2_walked))
+            }
+
+            // Variable on right - bind to left term
+            (_, Var(v)) => {
+                // Occurs check: prevent f(X) = X
+                if occurs_check(v, t1_walked, subst) {
+                    return None
+                }
+                return Some(bind(subst, v, t1_walked))
+            }
+
+            // Two atoms - must be identical
+            (Atom(a1), Atom(a2)) => {
+                if a1 == a2 {
+                    return Some(subst)
+                }
+                return None
+            }
+
+            // Two numbers - must be equal
+            (Num(n1), Num(n2)) => {
+                if n1 == n2 {
+                    return Some(subst)
+                }
+                return None
+            }
+
+            // Two compound terms - must have same functor and unifiable args
+            (Compound(f1, args1), Compound(f2, args2)) => {
+                // Functor names must match
+                if f1 != f2 {
+                    return None
+                }
+                // Arities must match
+                if list_length(args1) != list_length(args2) {
+                    return None
+                }
+                // Unify arguments pairwise
+                return unify_list(args1, args2, subst)
+            }
+
+            // All other combinations fail
+            // (Atom vs Num, Atom vs Compound, Num vs Compound)
+            _ => {
+                return None
+            }
+        }
+    }
+
+/// Unify two lists of terms pairwise.
+/// Both lists must have the same length.
+/// Returns the accumulated substitution, or None if any unification fails.
+///
+/// Example:
+///   unify_list([X, Y], [1, 2], {}) = Some({X = 1, Y = 2})
+///   unify_list([X, X], [1, 2], {}) = None (X can't be both 1 and 2)
+pub let unify_list: fn(List[Term], List[Term], Substitution) -> Option[Substitution] =
+    fn(ts1: List[Term], ts2: List[Term], subst: Substitution) -> Option[Substitution] {
+        match (ts1, ts2) {
+            // Both empty - success
+            (Nil, Nil) => {
+                return Some(subst)
+            }
+
+            // Both have elements - unify heads, then tails
+            (Cons(h1, t1), Cons(h2, t2)) => {
+                match unify(h1, h2, subst) {
+                    None => {
+                        return None
+                    }
+                    Some(new_subst) => {
+                        // Continue with the updated substitution
+                        return unify_list(t1, t2, new_subst)
+                    }
+                }
+            }
+
+            // Different lengths - fail
+            _ => {
+                return None
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
