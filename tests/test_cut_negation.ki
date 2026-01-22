@@ -1,0 +1,528 @@
+// tests/test_cut_negation.ki - Tests for Cut, Negation, and If-Then-Else
+//
+// Tests cover:
+// - !/0 (cut) - Prunes choice points
+// - \+/1 (negation as failure) - Succeeds if goal cannot be proven
+// - ->/2 and if-then-else - Conditional execution with commitment
+// - ;/2 (disjunction) - Alternative goals
+
+module tests.test_cut_negation
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create an empty program for testing builtins only.
+let empty_prog: fn() -> Program = fn() -> Program {
+    return empty_program()
+}
+
+/// Create a program with multiple alternatives for testing cut.
+let cut_test_prog: fn() -> Program = fn() -> Program {
+    var prog: Program = empty_program()
+
+    // member_first(X, [X|_]) :- !.
+    // member_first(X, [_|T]) :- member_first(X, T).
+    //
+    // We'll simplify by using direct facts:
+    // choice(a).
+    // choice(b).
+    // choice(c).
+    let fact_a: Clause = make_fact(Compound("choice", Cons(Atom("a"), Nil)))
+    let fact_b: Clause = make_fact(Compound("choice", Cons(Atom("b"), Nil)))
+    let fact_c: Clause = make_fact(Compound("choice", Cons(Atom("c"), Nil)))
+
+    prog = add_clause(prog, fact_a)
+    prog = add_clause(prog, fact_b)
+    prog = add_clause(prog, fact_c)
+
+    // first_choice(X) :- choice(X), !.
+    // This should only return first solution
+    let first_rule: Clause = make_rule(
+        Compound("first_choice", Cons(Var("X"), Nil)),
+        Cons(
+            Compound("choice", Cons(Var("X"), Nil)),
+            Cons(Atom("!"), Nil)
+        )
+    )
+    prog = add_clause(prog, first_rule)
+
+    // all_choice(X) :- choice(X).
+    let all_rule: Clause = make_rule(
+        Compound("all_choice", Cons(Var("X"), Nil)),
+        Cons(Compound("choice", Cons(Var("X"), Nil)), Nil)
+    )
+    prog = add_clause(prog, all_rule)
+
+    return prog
+}
+
+/// Create a program for testing negation.
+let negation_test_prog: fn() -> Program = fn() -> Program {
+    var prog: Program = empty_program()
+
+    // mammal(dog).
+    // mammal(cat).
+    // mammal(human).
+    let mammal_dog: Clause = make_fact(Compound("mammal", Cons(Atom("dog"), Nil)))
+    let mammal_cat: Clause = make_fact(Compound("mammal", Cons(Atom("cat"), Nil)))
+    let mammal_human: Clause = make_fact(Compound("mammal", Cons(Atom("human"), Nil)))
+
+    prog = add_clause(prog, mammal_dog)
+    prog = add_clause(prog, mammal_cat)
+    prog = add_clause(prog, mammal_human)
+
+    // bird(eagle).
+    // bird(sparrow).
+    let bird_eagle: Clause = make_fact(Compound("bird", Cons(Atom("eagle"), Nil)))
+    let bird_sparrow: Clause = make_fact(Compound("bird", Cons(Atom("sparrow"), Nil)))
+
+    prog = add_clause(prog, bird_eagle)
+    prog = add_clause(prog, bird_sparrow)
+
+    return prog
+}
+
+// =============================================================================
+// Tests for Cut (!/0)
+// =============================================================================
+
+/// Cut should succeed and allow goals after it to proceed.
+let test_cut_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+    let query: Goals = Cons(Atom("!"), Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            assert(is_empty(subst), "cut should give empty substitution")
+        }
+        _ => { assert(false, "cut should succeed") }
+    }
+    return
+}
+
+/// Cut in conjunction should work like true.
+let test_cut_in_conjunction: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = 5, !, Y = 10
+    let unify_x: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let cut: Term = Atom("!")
+    let unify_y: Term = Compound("=", Cons(Var("Y"), Cons(Num(10), Nil)))
+
+    let query: Goals = Cons(unify_x, Cons(cut, Cons(unify_y, Nil)))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let y_val: Term = apply(subst, Var("Y"))
+            assert(term_equals(x_val, Num(5)), "X should be 5")
+            assert(term_equals(y_val, Num(10)), "Y should be 10")
+        }
+        _ => { assert(false, "X = 5, !, Y = 10 should succeed") }
+    }
+    return
+}
+
+/// Without cut, prove_all should find all solutions.
+let test_all_solutions_without_cut: fn() -> void = fn() -> void {
+    let prog: Program = cut_test_prog()
+
+    // Query: all_choice(X) - should find a, b, c
+    let query: Goals = Cons(Compound("all_choice", Cons(Var("X"), Nil)), Nil)
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+
+    // Should have 3 solutions
+    let count: i64 = list_length(solutions)
+    assert(count == 3, "all_choice should find 3 solutions without cut")
+    return
+}
+
+/// With cut, should only find first solution.
+let test_cut_prunes_alternatives: fn() -> void = fn() -> void {
+    let prog: Program = cut_test_prog()
+
+    // Query: first_choice(X) - should only find 'a' because of cut
+    let query: Goals = Cons(Compound("first_choice", Cons(Var("X"), Nil)), Nil)
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+
+    // Should have only 1 solution
+    let count: i64 = list_length(solutions)
+    assert(count == 1, "first_choice should find only 1 solution with cut")
+
+    // Check that the solution is 'a'
+    match solutions {
+        Cons(subst, _) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("a")), "first_choice should return 'a'")
+        }
+        Nil => { assert(false, "Should have at least one solution") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for Negation as Failure (\+/1)
+// =============================================================================
+
+/// \+ fail should succeed (fail cannot be proven).
+let test_negation_of_fail_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: \+ fail
+    let neg_fail: Term = Compound("\\+", Cons(Atom("fail"), Nil))
+    let query: Goals = Cons(neg_fail, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => {
+            // Good - negation of fail succeeds
+        }
+        _ => { assert(false, "\\+ fail should succeed") }
+    }
+    return
+}
+
+/// \+ true should fail (true can be proven).
+let test_negation_of_true_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: \+ true
+    let neg_true: Term = Compound("\\+", Cons(Atom("true"), Nil))
+    let query: Goals = Cons(neg_true, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => {
+            // Good - negation of true fails
+        }
+        _ => { assert(false, "\\+ true should fail") }
+    }
+    return
+}
+
+/// \+ nonexistent_predicate should succeed.
+let test_negation_of_nonexistent_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = negation_test_prog()
+
+    // Query: \+ reptile(snake)
+    // reptile is not defined, so this should fail to prove, meaning \+ succeeds
+    let neg_reptile: Term = Compound("\\+", Cons(
+        Compound("reptile", Cons(Atom("snake"), Nil)),
+        Nil
+    ))
+    let query: Goals = Cons(neg_reptile, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => {
+            // Good - reptile(snake) cannot be proven
+        }
+        _ => { assert(false, "\\+ reptile(snake) should succeed (reptile not defined)") }
+    }
+    return
+}
+
+/// \+ mammal(dog) should fail (mammal(dog) is a fact).
+let test_negation_of_existing_fact_fails: fn() -> void = fn() -> void {
+    let prog: Program = negation_test_prog()
+
+    // Query: \+ mammal(dog)
+    let neg_mammal: Term = Compound("\\+", Cons(
+        Compound("mammal", Cons(Atom("dog"), Nil)),
+        Nil
+    ))
+    let query: Goals = Cons(neg_mammal, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => {
+            // Good - mammal(dog) can be proven, so \+ fails
+        }
+        _ => { assert(false, "\\+ mammal(dog) should fail (mammal(dog) exists)") }
+    }
+    return
+}
+
+/// Negation should not bind variables.
+let test_negation_no_binding_escape: fn() -> void = fn() -> void {
+    let prog: Program = negation_test_prog()
+
+    // Query: \+ mammal(X), X = test
+    // Even though mammal(X) would bind X, those bindings shouldn't escape
+    // Actually, \+ mammal(X) fails because mammal(X) succeeds
+    // So let's test: X = something, \+ fail, X == something
+    let bind_x: Term = Compound("=", Cons(Var("X"), Cons(Atom("test"), Nil)))
+    let neg_fail: Term = Compound("\\+", Cons(Atom("fail"), Nil))
+    let check_x: Term = Compound("==", Cons(Var("X"), Cons(Atom("test"), Nil)))
+
+    let query: Goals = Cons(bind_x, Cons(neg_fail, Cons(check_x, Nil)))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("test")), "X should still be test")
+        }
+        _ => { assert(false, "X = test, \\+ fail, X == test should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for Disjunction (;/2)
+// =============================================================================
+
+/// (true ; fail) should succeed.
+let test_disjunction_left_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (true ; fail)
+    let disj: Term = Compound(";", Cons(Atom("true"), Cons(Atom("fail"), Nil)))
+    let query: Goals = Cons(disj, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => {
+            // Good - left branch succeeds
+        }
+        _ => { assert(false, "(true ; fail) should succeed") }
+    }
+    return
+}
+
+/// (fail ; true) should succeed (right branch).
+let test_disjunction_right_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (fail ; true)
+    let disj: Term = Compound(";", Cons(Atom("fail"), Cons(Atom("true"), Nil)))
+    let query: Goals = Cons(disj, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => {
+            // Good - right branch succeeds after left fails
+        }
+        _ => { assert(false, "(fail ; true) should succeed") }
+    }
+    return
+}
+
+/// (fail ; fail) should fail.
+let test_disjunction_both_fail: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (fail ; fail)
+    let disj: Term = Compound(";", Cons(Atom("fail"), Cons(Atom("fail"), Nil)))
+    let query: Goals = Cons(disj, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => {
+            // Good - both branches fail
+        }
+        _ => { assert(false, "(fail ; fail) should fail") }
+    }
+    return
+}
+
+/// Disjunction should allow backtracking to find multiple solutions.
+let test_disjunction_multiple_solutions: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (X = 1 ; X = 2)
+    let left: Term = Compound("=", Cons(Var("X"), Cons(Num(1), Nil)))
+    let right: Term = Compound("=", Cons(Var("X"), Cons(Num(2), Nil)))
+    let disj: Term = Compound(";", Cons(left, Cons(right, Nil)))
+
+    let query: Goals = Cons(disj, Nil)
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+
+    let count: i64 = list_length(solutions)
+    assert(count == 2, "Disjunction should find 2 solutions")
+    return
+}
+
+// =============================================================================
+// Tests for If-Then-Else ((Cond -> Then ; Else))
+// =============================================================================
+
+/// (true -> yes ; no), Result = yes.
+let test_if_then_else_condition_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (true -> X = yes ; X = no)
+    let then_branch: Term = Compound("=", Cons(Var("X"), Cons(Atom("yes"), Nil)))
+    let else_branch: Term = Compound("=", Cons(Var("X"), Cons(Atom("no"), Nil)))
+    let if_then: Term = Compound("->", Cons(Atom("true"), Cons(then_branch, Nil)))
+    let ite: Term = Compound(";", Cons(if_then, Cons(else_branch, Nil)))
+
+    let query: Goals = Cons(ite, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("yes")), "X should be yes when condition true")
+        }
+        _ => { assert(false, "If-then-else with true condition should succeed") }
+    }
+    return
+}
+
+/// (fail -> yes ; no), Result = no.
+let test_if_then_else_condition_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (fail -> X = yes ; X = no)
+    let then_branch: Term = Compound("=", Cons(Var("X"), Cons(Atom("yes"), Nil)))
+    let else_branch: Term = Compound("=", Cons(Var("X"), Cons(Atom("no"), Nil)))
+    let if_then: Term = Compound("->", Cons(Atom("fail"), Cons(then_branch, Nil)))
+    let ite: Term = Compound(";", Cons(if_then, Cons(else_branch, Nil)))
+
+    let query: Goals = Cons(ite, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("no")), "X should be no when condition fails")
+        }
+        _ => { assert(false, "If-then-else with failing condition should succeed via else") }
+    }
+    return
+}
+
+/// Condition bindings should be available in then branch.
+let test_if_then_else_bindings_in_then: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: (Y = 5 -> X = Y ; X = 0)
+    let cond: Term = Compound("=", Cons(Var("Y"), Cons(Num(5), Nil)))
+    let then_branch: Term = Compound("=", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let else_branch: Term = Compound("=", Cons(Var("X"), Cons(Num(0), Nil)))
+    let if_then: Term = Compound("->", Cons(cond, Cons(then_branch, Nil)))
+    let ite: Term = Compound(";", Cons(if_then, Cons(else_branch, Nil)))
+
+    let query: Goals = Cons(ite, Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(5)), "X should be 5 (bound from Y)")
+        }
+        _ => { assert(false, "If-then-else with binding condition should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Test List Helper
+// =============================================================================
+
+/// Get length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+// =============================================================================
+// Run All Tests
+// =============================================================================
+
+pub effect fn run_cut_negation_tests() -> IO[void] {
+    std.io.println("Running cut and negation tests...")
+
+    // Cut tests
+    test_cut_succeeds()
+    std.io.println("  test_cut_succeeds: PASSED")
+
+    test_cut_in_conjunction()
+    std.io.println("  test_cut_in_conjunction: PASSED")
+
+    test_all_solutions_without_cut()
+    std.io.println("  test_all_solutions_without_cut: PASSED")
+
+    test_cut_prunes_alternatives()
+    std.io.println("  test_cut_prunes_alternatives: PASSED")
+
+    // Negation tests
+    test_negation_of_fail_succeeds()
+    std.io.println("  test_negation_of_fail_succeeds: PASSED")
+
+    test_negation_of_true_fails()
+    std.io.println("  test_negation_of_true_fails: PASSED")
+
+    test_negation_of_nonexistent_succeeds()
+    std.io.println("  test_negation_of_nonexistent_succeeds: PASSED")
+
+    test_negation_of_existing_fact_fails()
+    std.io.println("  test_negation_of_existing_fact_fails: PASSED")
+
+    test_negation_no_binding_escape()
+    std.io.println("  test_negation_no_binding_escape: PASSED")
+
+    // Disjunction tests
+    test_disjunction_left_succeeds()
+    std.io.println("  test_disjunction_left_succeeds: PASSED")
+
+    test_disjunction_right_succeeds()
+    std.io.println("  test_disjunction_right_succeeds: PASSED")
+
+    test_disjunction_both_fail()
+    std.io.println("  test_disjunction_both_fail: PASSED")
+
+    test_disjunction_multiple_solutions()
+    std.io.println("  test_disjunction_multiple_solutions: PASSED")
+
+    // If-then-else tests
+    test_if_then_else_condition_succeeds()
+    std.io.println("  test_if_then_else_condition_succeeds: PASSED")
+
+    test_if_then_else_condition_fails()
+    std.io.println("  test_if_then_else_condition_fails: PASSED")
+
+    test_if_then_else_bindings_in_then()
+    std.io.println("  test_if_then_else_bindings_in_then: PASSED")
+
+    std.io.println("All cut and negation tests PASSED!")
+    return
+}

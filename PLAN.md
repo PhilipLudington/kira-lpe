@@ -203,9 +203,10 @@ A Prolog-style logic programming interpreter in Kira.
 ## Phase 6: Advanced (Future/v2)
 
 ### 6.1 Cut and Negation
-- [ ] Implement `!` (cut)
-- [ ] Implement `\+` (negation as failure)
-- [ ] Implement `->` and if-then-else
+- [x] Implement `!` (cut)
+- [x] Implement `\+` (negation as failure)
+- [x] Implement `->` and if-then-else
+- [x] Implement `;/2` (disjunction) with proper backtracking
 
 ### 6.2 Dynamic Predicates
 - [ ] Implement `assert/1` and `asserta/1`

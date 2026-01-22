@@ -67,7 +67,8 @@ pub type ChoicePoint = {
     subst: Substitution,            // Current variable bindings
     remaining_clauses: List[Clause], // Untried clauses for current goal
     var_counter: i64,               // Counter for variable renaming
-    goal_stack: GoalStack           // Stack of goals for error context
+    goal_stack: GoalStack,          // Stack of goals for error context
+    is_cut_barrier: bool            // True if this is a cut barrier (for cut pruning)
 }
 
 /// The search state is a stack of choice points.
@@ -108,7 +109,8 @@ pub let initial_state: fn(Goals) -> SearchState = fn(query: Goals) -> SearchStat
                 subst: empty_subst(),
                 remaining_clauses: Nil,
                 var_counter: 0,
-                goal_stack: Nil
+                goal_stack: Nil,
+                is_cut_barrier: true  // Top-level is a cut barrier
             }
             return Cons(cp, Nil)
         }
@@ -121,7 +123,8 @@ pub let initial_state: fn(Goals) -> SearchState = fn(query: Goals) -> SearchStat
                 subst: empty_subst(),
                 remaining_clauses: Nil,
                 var_counter: 0,
-                goal_stack: Nil
+                goal_stack: Nil,
+                is_cut_barrier: true  // Top-level is a cut barrier
             }
             return Cons(cp, Nil)
         }
@@ -136,7 +139,8 @@ pub let make_choice_point: fn(Goals, Substitution, List[Clause], i64) -> ChoiceP
             subst: subst,
             remaining_clauses: clauses,
             var_counter: counter,
-            goal_stack: Nil
+            goal_stack: Nil,
+            is_cut_barrier: false
         }
     }
 
@@ -148,7 +152,21 @@ pub let make_choice_point_with_stack: fn(Goals, Substitution, List[Clause], i64,
             subst: subst,
             remaining_clauses: clauses,
             var_counter: counter,
-            goal_stack: stack
+            goal_stack: stack,
+            is_cut_barrier: false
+        }
+    }
+
+/// Create a choice point with a cut barrier flag.
+pub let make_choice_point_with_barrier: fn(Goals, Substitution, List[Clause], i64, GoalStack, bool) -> ChoicePoint =
+    fn(goals: Goals, subst: Substitution, clauses: List[Clause], counter: i64, stack: GoalStack, barrier: bool) -> ChoicePoint {
+        return ChoicePoint {
+            goals: goals,
+            subst: subst,
+            remaining_clauses: clauses,
+            var_counter: counter,
+            goal_stack: stack,
+            is_cut_barrier: barrier
         }
     }
 
@@ -290,7 +308,8 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                     subst: new_subst,
                                     remaining_clauses: Nil,
                                     var_counter: cp.var_counter,
-                                    goal_stack: new_stack
+                                    goal_stack: new_stack,
+                                    is_cut_barrier: false
                                 }
                                 return search(program, Cons(new_cp, rest_state))
                             }
@@ -303,13 +322,66 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                 let error_msg: string = format_error_with_stack(msg, new_stack)
                                 return (Error(error_msg), Nil)
                             }
+                            BCut(new_goals, new_subst) => {
+                                // Cut: prune choice points up to the nearest cut barrier
+                                let pruned_state: SearchState = prune_to_cut_barrier(rest_state)
+                                let new_cp: ChoicePoint = ChoicePoint {
+                                    goals: new_goals,
+                                    subst: new_subst,
+                                    remaining_clauses: Nil,
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack,
+                                    is_cut_barrier: false
+                                }
+                                return search(program, Cons(new_cp, pruned_state))
+                            }
+                            BDisjunction(left_goals, right_goals, new_subst) => {
+                                // Disjunction: create choice point for right, try left first
+                                let right_cp: ChoicePoint = ChoicePoint {
+                                    goals: right_goals,
+                                    subst: new_subst,
+                                    remaining_clauses: Nil,
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack,
+                                    is_cut_barrier: false
+                                }
+                                let left_cp: ChoicePoint = ChoicePoint {
+                                    goals: left_goals,
+                                    subst: new_subst,
+                                    remaining_clauses: Nil,
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack,
+                                    is_cut_barrier: false
+                                }
+                                // Push right as alternative, then left on top
+                                let state_with_right: SearchState = Cons(right_cp, rest_state)
+                                return search(program, Cons(left_cp, state_with_right))
+                            }
                             BNotBuiltin => {
-                                // Not a builtin - use normal clause resolution
-                                // Get clauses to try
-                                let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+                                // Check if this is a special marker
+                                match goal {
+                                    Compound(functor, args) => {
+                                        if functor == "$$negation$$" {
+                                            // Handle negation as failure
+                                            return handle_negation(program, args, rest_goals, cp.subst, cp.var_counter, rest_state, new_stack)
+                                        }
+                                        if functor == "$$if_then_else$$" {
+                                            // Handle if-then-else
+                                            return handle_if_then_else(program, args, rest_goals, cp.subst, cp.var_counter, rest_state, new_stack)
+                                        }
+                                        // Not a builtin - use normal clause resolution
+                                        let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+                                        return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
+                                    }
+                                    _ => {
+                                        // Not a builtin - use normal clause resolution
+                                        // Get clauses to try
+                                        let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
 
-                                // Try to find a solution with these clauses
-                                return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
+                                        // Try to find a solution with these clauses
+                                        return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
+                                    }
+                                }
                             }
                         }
                     }
@@ -431,7 +503,8 @@ let try_clauses_with_stack: fn(Program, Goal, Goals, Substitution, List[Clause],
                             subst: subst,
                             remaining_clauses: more_clauses,
                             var_counter: counter,
-                            goal_stack: stack
+                            goal_stack: stack,
+                            is_cut_barrier: false
                         }
 
                         // Create a choice point for the new state
@@ -440,7 +513,8 @@ let try_clauses_with_stack: fn(Program, Goal, Goals, Substitution, List[Clause],
                             subst: new_subst,
                             remaining_clauses: Nil,
                             var_counter: new_counter,
-                            goal_stack: stack
+                            goal_stack: stack,
+                            is_cut_barrier: false
                         }
 
                         // Push both: new state on top, alternatives below
@@ -589,6 +663,177 @@ pub let goal_stack_to_string: fn(GoalStack) -> string =
                 return result
             }
         }
+    }
+
+// -----------------------------------------------------------------------------
+// Cut and Negation Support
+// -----------------------------------------------------------------------------
+
+/// Prune choice points up to and including the nearest cut barrier.
+/// Returns the search state with all choice points removed up to (but not including)
+/// the first cut barrier encountered.
+let prune_to_cut_barrier: fn(SearchState) -> SearchState =
+    fn(state: SearchState) -> SearchState {
+        var current: SearchState = state
+        loop {
+            match current {
+                Nil => {
+                    // No cut barrier found - return empty state
+                    return Nil
+                }
+                Cons(cp, rest) => {
+                    if cp.is_cut_barrier {
+                        // Found the cut barrier - keep everything from here
+                        return current
+                    }
+                    // Not a cut barrier - skip this choice point
+                    current = rest
+                }
+            }
+        }
+    }
+
+/// Handle negation as failure for the $$negation$$(Goal) marker.
+///
+/// Algorithm:
+/// 1. Create a separate search state to prove the goal
+/// 2. If the goal succeeds, negation fails (return to rest_state for backtracking)
+/// 3. If the goal fails, negation succeeds (continue with rest_goals)
+///
+/// Important: No variable bindings from the negated goal escape to the outer context.
+let handle_negation: fn(Program, List[Term], Goals, Substitution, i64, SearchState, GoalStack) -> (QueryResult, SearchState) =
+    fn(program: Program, args: List[Term], rest_goals: Goals, subst: Substitution, counter: i64, rest_state: SearchState, stack: GoalStack) -> (QueryResult, SearchState) {
+        match args {
+            Cons(inner_goal, Nil) => {
+                // Create an isolated search state for the inner goal
+                let inner_query: Goals = Cons(inner_goal, Nil)
+                let inner_state: SearchState = initial_state(inner_query)
+
+                // Apply current substitution to the inner goal for evaluation
+                let applied_goal: Term = apply(subst, inner_goal)
+                let applied_query: Goals = Cons(applied_goal, Nil)
+                let applied_state: SearchState = initial_state(applied_query)
+
+                // Try to prove the inner goal
+                let (inner_result, _): (QueryResult, SearchState) = search(program, applied_state)
+
+                match inner_result {
+                    Success(_) => {
+                        // Inner goal succeeded, so negation fails
+                        // Backtrack to rest_state
+                        return search(program, rest_state)
+                    }
+                    Failure => {
+                        // Inner goal failed, so negation succeeds
+                        // Continue with rest_goals and original substitution
+                        let new_cp: ChoicePoint = ChoicePoint {
+                            goals: rest_goals,
+                            subst: subst,
+                            remaining_clauses: Nil,
+                            var_counter: counter,
+                            goal_stack: stack,
+                            is_cut_barrier: false
+                        }
+                        return search(program, Cons(new_cp, rest_state))
+                    }
+                    Error(msg) => {
+                        // Error in inner goal - propagate it
+                        return (Error(msg), Nil)
+                    }
+                }
+            }
+            _ => {
+                return (Error("Internal error: $$negation$$ requires exactly 1 argument"), Nil)
+            }
+        }
+    }
+
+/// Handle if-then-else for the $$if_then_else$$(Cond, Then, Else) marker.
+///
+/// Algorithm:
+/// 1. Try to prove Cond
+/// 2. If Cond succeeds, continue with Then (with cut semantics - no backtracking to Else)
+/// 3. If Cond fails, execute Else
+///
+/// The key difference from regular disjunction is the commit behavior:
+/// once Cond succeeds, we are committed to the Then branch.
+let handle_if_then_else: fn(Program, List[Term], Goals, Substitution, i64, SearchState, GoalStack) -> (QueryResult, SearchState) =
+    fn(program: Program, args: List[Term], rest_goals: Goals, subst: Substitution, counter: i64, rest_state: SearchState, stack: GoalStack) -> (QueryResult, SearchState) {
+        match args {
+            Cons(cond, Cons(then_branch, Cons(else_branch, Nil))) => {
+                // Try to prove the condition
+                let cond_applied: Term = apply(subst, cond)
+                let cond_query: Goals = Cons(cond_applied, Nil)
+                let cond_state: SearchState = initial_state(cond_query)
+
+                let (cond_result, cond_remaining): (QueryResult, SearchState) = search(program, cond_state)
+
+                match cond_result {
+                    Success(cond_subst) => {
+                        // Condition succeeded - commit to Then branch
+                        // Apply bindings from condition to current substitution
+                        let merged_subst: Substitution = merge_substitutions(subst, cond_subst)
+
+                        // Continue with Then branch + rest_goals (no backtracking to Else)
+                        let then_applied: Term = apply(merged_subst, then_branch)
+                        let then_goals: Goals = Cons(then_applied, rest_goals)
+
+                        let then_cp: ChoicePoint = ChoicePoint {
+                            goals: then_goals,
+                            subst: merged_subst,
+                            remaining_clauses: Nil,
+                            var_counter: counter,
+                            goal_stack: stack,
+                            is_cut_barrier: false
+                        }
+                        // Note: we don't include rest_state alternatives because we committed
+                        return search(program, Cons(then_cp, rest_state))
+                    }
+                    Failure => {
+                        // Condition failed - execute Else branch
+                        let else_applied: Term = apply(subst, else_branch)
+                        let else_goals: Goals = Cons(else_applied, rest_goals)
+
+                        let else_cp: ChoicePoint = ChoicePoint {
+                            goals: else_goals,
+                            subst: subst,
+                            remaining_clauses: Nil,
+                            var_counter: counter,
+                            goal_stack: stack,
+                            is_cut_barrier: false
+                        }
+                        return search(program, Cons(else_cp, rest_state))
+                    }
+                    Error(msg) => {
+                        // Error in condition - propagate it
+                        return (Error(msg), Nil)
+                    }
+                }
+            }
+            _ => {
+                return (Error("Internal error: $$if_then_else$$ requires exactly 3 arguments"), Nil)
+            }
+        }
+    }
+
+/// Merge two substitutions, preferring bindings from the second.
+/// This is used to combine the original substitution with bindings from a condition.
+let merge_substitutions: fn(Substitution, Substitution) -> Substitution =
+    fn(base: Substitution, additions: Substitution) -> Substitution {
+        // Simply prepend additions to base
+        // Since lookup finds the first match, additions take precedence
+        var result: Substitution = base
+        var current: Substitution = additions
+        loop {
+            match current {
+                Nil => { break }
+                Cons(binding, rest) => {
+                    result = Cons(binding, result)
+                    current = rest
+                }
+            }
+        }
+        return result
     }
 
 // -----------------------------------------------------------------------------

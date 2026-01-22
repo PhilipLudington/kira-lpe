@@ -830,35 +830,55 @@ let builtin_call: fn(Term, Goals, Substitution) -> BuiltinResult =
 /// (Goal1 ; Goal2)
 ///
 /// Tries Goal1 first. If Goal1 fails, tries Goal2.
-/// This is a simplified implementation that doesn't handle backtracking
-/// within the disjunction properly. For full support, the resolver
-/// needs to create choice points.
+/// Uses BDisjunction to let the resolver create proper choice points.
 ///
-/// For now, this adds Goal1 to the goals, and if it fails,
-/// the resolver should handle trying Goal2 via backtracking.
+/// Special case: (Cond -> Then ; Else) is if-then-else:
+///   - If Cond succeeds, execute Then (commits - no backtracking to Else)
+///   - If Cond fails, execute Else
 ///
-/// A simpler approach: we can return a special result that tells
-/// the resolver to create a choice point. But for simplicity,
-/// we'll just try the left branch first.
+/// Examples:
+///   (a ; b)           tries a first, then b on backtrack
+///   (X = 1 ; X = 2)   can produce X=1 or X=2
+///   (X > 0 -> positive ; negative)  if-then-else
 let builtin_disjunction: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
     fn(left: Term, right: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
-        // Simple implementation: try left first
-        // The resolver will need to handle backtracking to try right
-        // For a complete implementation, we would need to return both
-        // alternatives as choice points.
+        let left_walked: Term = walk(subst, left)
+        let right_walked: Term = walk(subst, right)
 
-        // For now, we'll add left to the goals. If it fails and we backtrack,
-        // we'll lose the right branch. This is a limitation.
-        // A better approach would be to use a special BuiltinResult variant
-        // for disjunction, but that requires resolver changes.
-
-        // Alternative: Transform (A ; B), Rest into two choice points:
-        // 1. A, Rest
-        // 2. B, Rest
-        // But this requires the resolver to understand the disjunction.
-
-        // For simplicity, just try the left branch
-        return BSuccess(Cons(left, rest_goals), subst)
+        // Check for if-then-else pattern: (Cond -> Then ; Else)
+        match left_walked {
+            Compound(functor, args) => {
+                if functor == "->" {
+                    // This is if-then-else: (Cond -> Then ; Else)
+                    match args {
+                        Cons(cond, Cons(then_branch, Nil)) => {
+                            // Transform to: either (Cond, !, Then, Rest) or (Else, Rest)
+                            // The if-then part uses cut semantics
+                            // We use a special marker $$if_then_else$$ for the resolver
+                            let ite_goal: Term = Compound("$$if_then_else$$",
+                                Cons(cond, Cons(then_branch, Cons(right_walked, Nil))))
+                            return BSuccess(Cons(ite_goal, rest_goals), subst)
+                        }
+                        _ => {
+                            // Malformed -> , treat as regular disjunction
+                            let left_goals: Goals = Cons(left_walked, rest_goals)
+                            let right_goals: Goals = Cons(right_walked, rest_goals)
+                            return BDisjunction(left_goals, right_goals, subst)
+                        }
+                    }
+                }
+                // Regular disjunction with compound on left
+                let left_goals: Goals = Cons(left_walked, rest_goals)
+                let right_goals: Goals = Cons(right_walked, rest_goals)
+                return BDisjunction(left_goals, right_goals, subst)
+            }
+            _ => {
+                // Regular disjunction
+                let left_goals: Goals = Cons(left_walked, rest_goals)
+                let right_goals: Goals = Cons(right_walked, rest_goals)
+                return BDisjunction(left_goals, right_goals, subst)
+            }
+        }
     }
 
 // -----------------------------------------------------------------------------

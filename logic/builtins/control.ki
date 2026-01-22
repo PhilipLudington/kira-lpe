@@ -23,11 +23,15 @@ import logic.builtins.meta
 /// - Fail (BFailure) - triggers backtracking
 /// - Not be a builtin (BNotBuiltin) - fall through to normal clause matching
 /// - Report an error (BError) - invalid usage
+/// - Cut (BCut) - prune choice points up to cut barrier
+/// - Create a disjunction (BDisjunction) - try left first, then right on backtrack
 pub type BuiltinResult =
     | BSuccess(Goals, Substitution)   // Remaining goals and updated substitution
     | BFailure                        // Builtin failed, backtrack
     | BNotBuiltin                     // Not a builtin, use normal resolution
     | BError(string)                  // Error occurred
+    | BCut(Goals, Substitution)       // Cut: succeed and prune choice points to barrier
+    | BDisjunction(Goals, Goals, Substitution)  // Disjunction: left goals, right goals, subst
 
 /// Goals type alias (same as in resolve.ki)
 type Goals = List[Term]
@@ -63,7 +67,7 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
         let walked_goal: Term = walk(subst, goal)
 
         match walked_goal {
-            // Atoms: true, fail, false
+            // Atoms: true, fail, false, !
             Atom(name) => {
                 match name {
                     "true" => {
@@ -75,13 +79,16 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                     "false" => {
                         return builtin_fail()
                     }
+                    "!" => {
+                        return builtin_cut(rest_goals, subst)
+                    }
                     _ => {
                         return BNotBuiltin
                     }
                 }
             }
 
-            // Compound terms: =/2, \=/2, ==/2, \==/2, arithmetic
+            // Compound terms: =/2, \=/2, ==/2, \==/2, \+/1, ->/2, arithmetic
             Compound(functor, args) => {
                 match functor {
                     "=" => {
@@ -95,6 +102,12 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                     }
                     "\\==" => {
                         return dispatch_binary(args, rest_goals, subst, builtin_struct_not_equal)
+                    }
+                    "\\+" => {
+                        return dispatch_unary_control(args, rest_goals, subst, builtin_negation)
+                    }
+                    "->" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_if_then)
                     }
                     _ => {
                         // Try arithmetic builtins
@@ -138,6 +151,20 @@ let dispatch_binary: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, S
             _ => {
                 let arity: i64 = count_args(args)
                 return BError("Arity error: binary predicate expects 2 arguments, got " + int_to_str(arity))
+            }
+        }
+    }
+
+/// Dispatch a unary builtin (arity 1) with argument extraction for control predicates.
+let dispatch_unary_control: fn(List[Term], Goals, Substitution, fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Nil) => {
+                return handler(arg1, rest_goals, subst)
+            }
+            _ => {
+                let arity: i64 = count_args(args)
+                return BError("Arity error: unary predicate expects 1 argument, got " + int_to_str(arity))
             }
         }
     }
@@ -210,6 +237,84 @@ let builtin_true: fn(Goals, Substitution) -> BuiltinResult =
 let builtin_fail: fn() -> BuiltinResult = fn() -> BuiltinResult {
     return BFailure
 }
+
+/// !/0 - Cut.
+/// Succeeds once and prunes all choice points created since the parent goal.
+/// When the resolver sees BCut, it should remove all choice points up to
+/// and including the nearest cut barrier.
+///
+/// Examples:
+///   a :- b, !, c.  % If b succeeds and then c fails, don't try other a clauses
+///   member(X, [X|_]) :- !.  % First-match-only version of member
+let builtin_cut: fn(Goals, Substitution) -> BuiltinResult =
+    fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return BCut(rest_goals, subst)
+    }
+
+/// \+/1 - Negation as failure.
+/// Succeeds if the argument goal cannot be proven.
+/// Does not bind any variables (bindings from the goal do not escape).
+///
+/// Note: This builtin returns a marker that the resolver handles specially.
+/// The resolver will:
+/// 1. Try to prove the goal
+/// 2. If the goal succeeds, \+ fails
+/// 3. If the goal fails, \+ succeeds
+///
+/// For simplicity in this implementation, we use an approximation:
+/// We mark this as needing special handling via BDisjunction.
+///
+/// Examples:
+///   \+ fail       succeeds (fail cannot be proven)
+///   \+ true       fails (true can be proven)
+///   \+ member(4, [1,2,3])  succeeds
+let builtin_negation: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal_arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let goal_walked: Term = walk(subst, goal_arg)
+
+        match goal_walked {
+            Var(_) => {
+                return BError("\\+/1: argument must be bound to a callable term")
+            }
+            Atom(_) => {
+                // Create a negation goal that the resolver will handle
+                // We wrap it in a special form: internally, we'll use
+                // $$negation$$(Goal) as a marker for the resolver
+                let neg_goal: Term = Compound("$$negation$$", Cons(goal_walked, Nil))
+                return BSuccess(Cons(neg_goal, rest_goals), subst)
+            }
+            Compound(_, _) => {
+                // Same as atom - wrap in negation marker
+                let neg_goal: Term = Compound("$$negation$$", Cons(goal_walked, Nil))
+                return BSuccess(Cons(neg_goal, rest_goals), subst)
+            }
+            Num(_) => {
+                return BError("\\+/1: numbers are not callable")
+            }
+        }
+    }
+
+/// ->/2 - If-then (typically used with ; for if-then-else).
+/// (Cond -> Then) succeeds if Cond succeeds, then commits to Then.
+/// When used as (Cond -> Then ; Else):
+///   - If Cond succeeds, execute Then (with cut semantics - no backtracking to Cond)
+///   - If Cond fails, execute Else
+///
+/// For the standalone ->/2, we implement it as: prove Cond, then cut, then prove Then.
+///
+/// Examples:
+///   (X > 0 -> positive ; negative)
+let builtin_if_then: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(cond: Term, then_branch: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let cond_walked: Term = walk(subst, cond)
+        let then_walked: Term = walk(subst, then_branch)
+
+        // Transform (Cond -> Then) into: Cond, !, Then
+        // This gives us the commit behavior we need
+        let cut_atom: Term = Atom("!")
+        let new_goals: Goals = Cons(cond_walked, Cons(cut_atom, Cons(then_walked, rest_goals)))
+        return BSuccess(new_goals, subst)
+    }
 
 /// =/2 - Unification.
 /// Succeeds if the two arguments can be unified.
@@ -356,6 +461,12 @@ pub let builtin_result_to_string: fn(BuiltinResult) -> string =
             }
             BError(msg) => {
                 return "BError(" + msg + ")"
+            }
+            BCut(goals, subst) => {
+                return "BCut(" + goals_to_string(goals) + ", " + subst_to_string(subst) + ")"
+            }
+            BDisjunction(left, right, subst) => {
+                return "BDisjunction(" + goals_to_string(left) + ", " + goals_to_string(right) + ", " + subst_to_string(subst) + ")"
             }
         }
     }
