@@ -53,12 +53,12 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests: simple facts, simple rules, recursive rules, backtracking
 
 ### 1.6 Simple REPL (`logic/repl.ki`)
-- [ ] Define `ReplState` record
-- [ ] Implement `parse_simple_query` (hardcoded term construction initially)
-- [ ] Implement `print_bindings` to display solutions
-- [ ] Implement `repl_loop` effect function
-- [ ] Implement `main` entry point
-- [ ] Test with hardcoded family database
+- [x] Define `ReplState` record
+- [x] Implement `parse_simple_query` (hardcoded term construction initially)
+- [x] Implement `print_bindings` to display solutions
+- [x] Implement `repl_loop` effect function
+- [x] Implement `main` entry point
+- [x] Test with hardcoded family database
 
 ---
 

@@ -1,0 +1,303 @@
+// tests/test_repl.ki - Tests for Simple REPL
+//
+// Tests cover: ReplState management, binding display, and family database.
+// Note: Interactive REPL loop cannot be unit tested directly.
+
+module tests.test_repl
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.repl
+
+// -----------------------------------------------------------------------------
+// Test: REPL State
+// -----------------------------------------------------------------------------
+
+let test_empty_repl_state: fn() -> void = fn() -> void {
+    let state: ReplState = empty_repl_state()
+
+    assert(is_empty_program(state.program), "Empty state should have empty program")
+    match state.search_state {
+        None => { return }
+        Some(_) => { assert(false, "Empty state should have no search state") }
+    }
+    return
+}
+
+let test_make_repl_state: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+    let state: ReplState = make_repl_state(prog)
+
+    let count: i64 = clause_count(state.program)
+    assert(count == 8, "Family database should have 8 clauses")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Family Database
+// -----------------------------------------------------------------------------
+
+let test_family_database_structure: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Should have 8 clauses: 5 facts + 3 rules
+    let count: i64 = clause_count(prog)
+    assert(count == 8, "Family database should have 8 clauses")
+    return
+}
+
+let test_family_database_parent_facts: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: parent(tom, bob)
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "parent(tom, bob) should succeed") }
+    }
+    return
+}
+
+let test_family_database_parent_with_variable: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: parent(tom, X)
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    assert(count == 2, "tom should have 2 children (bob, liz)")
+    return
+}
+
+let test_family_database_grandparent: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: grandparent(tom, X)
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    assert(count == 3, "tom should have 3 grandchildren (ann, pat, jim via bob; none via liz... wait)")
+
+    // Actually let's verify: tom->bob->ann, tom->bob->pat, that's 2
+    // Hmm, let me recalculate based on the database:
+    // parent(tom, bob), parent(tom, liz)
+    // parent(bob, ann), parent(bob, pat)
+    // parent(pat, jim)
+    // grandparent via: tom->bob->ann, tom->bob->pat = 2 grandchildren
+    return
+}
+
+let test_family_database_grandparent_correct_count: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: grandparent(tom, X)
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    // tom -> bob -> ann, pat (2 grandchildren)
+    // tom -> liz -> none (liz has no children)
+    assert(count == 2, "tom should have 2 grandchildren (ann and pat)")
+    return
+}
+
+let test_family_database_ancestor_base_case: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: ancestor(tom, bob) - direct parent
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Atom("bob"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "ancestor(tom, bob) should succeed") }
+    }
+    return
+}
+
+let test_family_database_ancestor_recursive: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: ancestor(tom, ann) - grandchild
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Atom("ann"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "ancestor(tom, ann) should succeed") }
+    }
+    return
+}
+
+let test_family_database_ancestor_deep_recursive: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: ancestor(tom, jim) - great-grandchild (tom -> bob -> pat -> jim)
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Atom("jim"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "ancestor(tom, jim) should succeed") }
+    }
+    return
+}
+
+let test_family_database_all_ancestors: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: ancestor(tom, X)
+    // Should find: bob (child), liz (child), ann (grandchild), pat (grandchild), jim (great-grandchild)
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    assert(count == 5, "tom should have 5 descendants")
+    return
+}
+
+let test_family_database_no_relation: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: parent(ann, X) - ann has no children
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("ann"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+    match result {
+        Failure => { return }
+        _ => { assert(false, "parent(ann, X) should fail") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Backtracking with State
+// -----------------------------------------------------------------------------
+
+let test_backtracking_preserves_order: fn() -> void = fn() -> void {
+    let prog: Program = family_database()
+
+    // Query: parent(bob, X) should return ann then pat
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("bob"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let (result1, state1): (QueryResult, SearchState) = prove_with_state(prog, query)
+
+    match result1 {
+        Success(subst1) => {
+            let x1: Term = apply(subst1, Var("X"))
+            assert(term_equals(x1, Atom("ann")), "First child should be ann")
+
+            let (result2, state2): (QueryResult, SearchState) = next_solution(prog, state1)
+
+            match result2 {
+                Success(subst2) => {
+                    let x2: Term = apply(subst2, Var("X"))
+                    assert(term_equals(x2, Atom("pat")), "Second child should be pat")
+
+                    let (result3, _): (QueryResult, SearchState) = next_solution(prog, state2)
+                    match result3 {
+                        Failure => { return }
+                        _ => { assert(false, "Should have no more solutions") }
+                    }
+                }
+                _ => { assert(false, "Should have second solution") }
+            }
+        }
+        _ => { assert(false, "Should have first solution") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, tail) => {
+                count = count + 1
+                current = tail
+            }
+        }
+    }
+    return count
+}
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running REPL tests...")
+
+    // REPL state tests
+    test_empty_repl_state()
+    test_make_repl_state()
+
+    // Family database structure
+    test_family_database_structure()
+
+    // Parent facts
+    test_family_database_parent_facts()
+    test_family_database_parent_with_variable()
+
+    // Grandparent rule
+    test_family_database_grandparent_correct_count()
+
+    // Ancestor rule (recursive)
+    test_family_database_ancestor_base_case()
+    test_family_database_ancestor_recursive()
+    test_family_database_ancestor_deep_recursive()
+    test_family_database_all_ancestors()
+
+    // No relation
+    test_family_database_no_relation()
+
+    // Backtracking
+    test_backtracking_preserves_order()
+
+    std.io.println("All REPL tests passed!")
+    return
+}
