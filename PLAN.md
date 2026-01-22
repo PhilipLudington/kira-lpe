@@ -41,16 +41,16 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for clause operations
 
 ### 1.5 Resolution (`logic/resolve.ki`)
-- [ ] Define `Goal` type alias
-- [ ] Define `Goals` as `List[Goal]`
-- [ ] Define `ChoicePoint` record for backtracking state
-- [ ] Define `SearchState` as `List[ChoicePoint]`
-- [ ] Define `QueryResult` sum type: `Success`, `Failure`, `Error`
-- [ ] Implement `initial_state` to start a query
-- [ ] Implement `resolve_step` for single resolution step
-- [ ] Implement `prove` to find first solution
-- [ ] Implement `next_solution` to get next solution from state
-- [ ] Write tests: simple facts, simple rules, recursive rules, backtracking
+- [x] Define `Goal` type alias
+- [x] Define `Goals` as `List[Goal]`
+- [x] Define `ChoicePoint` record for backtracking state
+- [x] Define `SearchState` as `List[ChoicePoint]`
+- [x] Define `QueryResult` sum type: `Success`, `Failure`, `Error`
+- [x] Implement `initial_state` to start a query
+- [x] Implement `resolve_step` for single resolution step
+- [x] Implement `prove` to find first solution
+- [x] Implement `next_solution` to get next solution from state
+- [x] Write tests: simple facts, simple rules, recursive rules, backtracking
 
 ### 1.6 Simple REPL (`logic/repl.ki`)
 - [ ] Define `ReplState` record

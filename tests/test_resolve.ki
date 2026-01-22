@@ -1,0 +1,764 @@
+// tests/test_resolve.ki - Tests for SLD Resolution
+//
+// Tests cover: simple facts, simple rules, recursive rules, backtracking,
+// multiple solutions, and failure cases.
+
+module tests.test_resolve
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create a simple family database for testing.
+/// Facts: parent(tom, bob), parent(tom, liz), parent(bob, ann), parent(bob, pat)
+let family_program: fn() -> Program = fn() -> Program {
+    var prog: Program = empty_program()
+
+    // parent(tom, bob)
+    let fact1: Clause = make_fact(
+        Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil)))
+    )
+    prog = add_clause(prog, fact1)
+
+    // parent(tom, liz)
+    let fact2: Clause = make_fact(
+        Compound("parent", Cons(Atom("tom"), Cons(Atom("liz"), Nil)))
+    )
+    prog = add_clause(prog, fact2)
+
+    // parent(bob, ann)
+    let fact3: Clause = make_fact(
+        Compound("parent", Cons(Atom("bob"), Cons(Atom("ann"), Nil)))
+    )
+    prog = add_clause(prog, fact3)
+
+    // parent(bob, pat)
+    let fact4: Clause = make_fact(
+        Compound("parent", Cons(Atom("bob"), Cons(Atom("pat"), Nil)))
+    )
+    prog = add_clause(prog, fact4)
+
+    return prog
+}
+
+/// Create a program with grandparent rule.
+/// grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+let grandparent_program: fn() -> Program = fn() -> Program {
+    var prog: Program = family_program()
+
+    // grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+    let head: Term = Compound("grandparent", Cons(Var("X"), Cons(Var("Z"), Nil)))
+    let body1: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let body2: Term = Compound("parent", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let rule: Clause = make_rule(head, Cons(body1, Cons(body2, Nil)))
+    prog = add_clause(prog, rule)
+
+    return prog
+}
+
+/// Create a program with ancestor rule (recursive).
+/// ancestor(X, Y) :- parent(X, Y).
+/// ancestor(X, Z) :- parent(X, Y), ancestor(Y, Z).
+let ancestor_program: fn() -> Program = fn() -> Program {
+    var prog: Program = family_program()
+
+    // ancestor(X, Y) :- parent(X, Y).
+    let head1: Term = Compound("ancestor", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let body1: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let rule1: Clause = make_rule(head1, Cons(body1, Nil))
+    prog = add_clause(prog, rule1)
+
+    // ancestor(X, Z) :- parent(X, Y), ancestor(Y, Z).
+    let head2: Term = Compound("ancestor", Cons(Var("X"), Cons(Var("Z"), Nil)))
+    let body2a: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let body2b: Term = Compound("ancestor", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let rule2: Clause = make_rule(head2, Cons(body2a, Cons(body2b, Nil)))
+    prog = add_clause(prog, rule2)
+
+    return prog
+}
+
+// -----------------------------------------------------------------------------
+// Test: Empty Query
+// -----------------------------------------------------------------------------
+
+let test_empty_query_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_program()
+    let query: Goals = Nil
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            assert(is_empty(subst), "Empty query should give empty substitution")
+        }
+        _ => { assert(false, "Empty query should succeed") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Simple Facts
+// -----------------------------------------------------------------------------
+
+let test_prove_simple_fact: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, bob)
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "parent(tom, bob) should succeed") }
+    }
+    return
+}
+
+let test_prove_fact_with_variable: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, X)
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            // X should be bound to bob (first matching fact)
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("bob")), "X should be bob")
+        }
+        _ => { assert(false, "parent(tom, X) should succeed") }
+    }
+    return
+}
+
+let test_prove_fact_failure: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, ann) - should fail
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Atom("ann"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "parent(tom, ann) should fail") }
+    }
+    return
+}
+
+let test_prove_nonexistent_predicate: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: sibling(tom, bob) - predicate doesn't exist
+    let query: Goals = Cons(
+        Compound("sibling", Cons(Atom("tom"), Cons(Atom("bob"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "Nonexistent predicate should fail") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Multiple Goals (Conjunction)
+// -----------------------------------------------------------------------------
+
+let test_prove_conjunction_success: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, X), parent(X, Y)
+    // Should find: X = bob, Y = ann (or pat)
+    let goal1: Term = Compound("parent", Cons(Atom("tom"), Cons(Var("X"), Nil)))
+    let goal2: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let query: Goals = Cons(goal1, Cons(goal2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let y_val: Term = apply(subst, Var("Y"))
+            // X should be bob (tom's child who has children)
+            assert(term_equals(x_val, Atom("bob")), "X should be bob")
+            // Y should be ann or pat (bob's children)
+            let is_ann: bool = term_equals(y_val, Atom("ann"))
+            let is_pat: bool = term_equals(y_val, Atom("pat"))
+            assert(is_ann or is_pat, "Y should be ann or pat")
+        }
+        _ => { assert(false, "Conjunction should succeed") }
+    }
+    return
+}
+
+let test_prove_conjunction_failure: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, X), parent(X, tom)
+    // Should fail - none of tom's children are parents of tom
+    let goal1: Term = Compound("parent", Cons(Atom("tom"), Cons(Var("X"), Nil)))
+    let goal2: Term = Compound("parent", Cons(Var("X"), Cons(Atom("tom"), Nil)))
+    let query: Goals = Cons(goal1, Cons(goal2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "Impossible conjunction should fail") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Rules
+// -----------------------------------------------------------------------------
+
+let test_prove_simple_rule: fn() -> void = fn() -> void {
+    let prog: Program = grandparent_program()
+
+    // Query: grandparent(tom, ann)
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Atom("tom"), Cons(Atom("ann"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "grandparent(tom, ann) should succeed") }
+    }
+    return
+}
+
+let test_prove_rule_with_variable: fn() -> void = fn() -> void {
+    let prog: Program = grandparent_program()
+
+    // Query: grandparent(tom, X)
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            // X should be ann or pat (tom's grandchildren)
+            let is_ann: bool = term_equals(x_val, Atom("ann"))
+            let is_pat: bool = term_equals(x_val, Atom("pat"))
+            assert(is_ann or is_pat, "X should be ann or pat")
+        }
+        _ => { assert(false, "grandparent(tom, X) should succeed") }
+    }
+    return
+}
+
+let test_prove_rule_failure: fn() -> void = fn() -> void {
+    let prog: Program = grandparent_program()
+
+    // Query: grandparent(bob, tom) - should fail
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Atom("bob"), Cons(Atom("tom"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "grandparent(bob, tom) should fail") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Recursive Rules
+// -----------------------------------------------------------------------------
+
+let test_prove_recursive_base_case: fn() -> void = fn() -> void {
+    let prog: Program = ancestor_program()
+
+    // Query: ancestor(tom, bob) - should use base case
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Atom("bob"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "ancestor(tom, bob) should succeed (base case)") }
+    }
+    return
+}
+
+let test_prove_recursive_step: fn() -> void = fn() -> void {
+    let prog: Program = ancestor_program()
+
+    // Query: ancestor(tom, ann) - should use recursive case
+    // tom -> bob -> ann
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Atom("ann"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "ancestor(tom, ann) should succeed (recursive)") }
+    }
+    return
+}
+
+let test_prove_recursive_with_variable: fn() -> void = fn() -> void {
+    let prog: Program = ancestor_program()
+
+    // Query: ancestor(tom, X)
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            // First solution should be bob (base case: parent(tom, bob))
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("bob")), "First ancestor of tom should be bob")
+        }
+        _ => { assert(false, "ancestor(tom, X) should succeed") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Backtracking
+// -----------------------------------------------------------------------------
+
+let test_backtracking_simple: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, X)
+    // Should have two solutions: X = bob and X = liz
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let (result1, state1): (QueryResult, SearchState) = prove_with_state(prog, query)
+
+    match result1 {
+        Success(subst1) => {
+            let x1: Term = apply(subst1, Var("X"))
+            assert(term_equals(x1, Atom("bob")), "First solution: X = bob")
+
+            // Get next solution
+            let (result2, state2): (QueryResult, SearchState) = next_solution(prog, state1)
+
+            match result2 {
+                Success(subst2) => {
+                    let x2: Term = apply(subst2, Var("X"))
+                    assert(term_equals(x2, Atom("liz")), "Second solution: X = liz")
+
+                    // No more solutions
+                    let (result3, _): (QueryResult, SearchState) = next_solution(prog, state2)
+                    match result3 {
+                        Failure => { return }
+                        _ => { assert(false, "Should have no more solutions") }
+                    }
+                }
+                _ => { assert(false, "Should have second solution") }
+            }
+        }
+        _ => { assert(false, "Should have first solution") }
+    }
+    return
+}
+
+let test_backtracking_in_rule: fn() -> void = fn() -> void {
+    let prog: Program = grandparent_program()
+
+    // Query: grandparent(tom, X)
+    // Should have two solutions: X = ann and X = pat
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+
+    // Count solutions
+    let count: i64 = list_length(solutions)
+    assert(count == 2, "Should have exactly 2 grandchildren")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: prove_all
+// -----------------------------------------------------------------------------
+
+let test_prove_all_no_solutions: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(ann, X) - ann has no children
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("ann"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+
+    match solutions {
+        Nil => { return }
+        _ => { assert(false, "Should have no solutions") }
+    }
+    return
+}
+
+let test_prove_all_one_solution: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(tom, bob) - exactly one solution (the fact itself)
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    assert(count == 1, "Should have exactly 1 solution")
+    return
+}
+
+let test_prove_all_multiple_solutions: fn() -> void = fn() -> void {
+    let prog: Program = family_program()
+
+    // Query: parent(bob, X)
+    // Should have two solutions: X = ann and X = pat
+    let query: Goals = Cons(
+        Compound("parent", Cons(Atom("bob"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    assert(count == 2, "Should have exactly 2 solutions")
+    return
+}
+
+let test_prove_all_recursive: fn() -> void = fn() -> void {
+    let prog: Program = ancestor_program()
+
+    // Query: ancestor(tom, X)
+    // Solutions: bob (child), liz (child), ann (grandchild), pat (grandchild)
+    let query: Goals = Cons(
+        Compound("ancestor", Cons(Atom("tom"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+    assert(count == 4, "Should have 4 ancestors (2 children + 2 grandchildren)")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Variable Renaming
+// -----------------------------------------------------------------------------
+
+let test_variable_renaming: fn() -> void = fn() -> void {
+    // This test verifies that variable renaming works correctly
+    // to avoid variable capture when using rules multiple times
+
+    let prog: Program = grandparent_program()
+
+    // Query: grandparent(X, Y)
+    // This requires using the rule twice, which needs proper variable renaming
+    let query: Goals = Cons(
+        Compound("grandparent", Cons(Var("X"), Cons(Var("Y"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            // Should find tom as a grandparent
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("tom")), "X should be tom")
+        }
+        _ => { assert(false, "grandparent(X, Y) should succeed") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Query Result Inspection
+// -----------------------------------------------------------------------------
+
+let test_is_success: fn() -> void = fn() -> void {
+    assert(is_success(Success(empty_subst())), "Success should be success")
+    assert(not is_success(Failure), "Failure should not be success")
+    assert(not is_success(Error("test")), "Error should not be success")
+    return
+}
+
+let test_is_failure: fn() -> void = fn() -> void {
+    assert(is_failure(Failure), "Failure should be failure")
+    assert(not is_failure(Success(empty_subst())), "Success should not be failure")
+    assert(not is_failure(Error("test")), "Error should not be failure")
+    return
+}
+
+let test_is_error: fn() -> void = fn() -> void {
+    assert(is_error(Error("test")), "Error should be error")
+    assert(not is_error(Success(empty_subst())), "Success should not be error")
+    assert(not is_error(Failure), "Failure should not be error")
+    return
+}
+
+let test_get_substitution: fn() -> void = fn() -> void {
+    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+
+    match get_substitution(Success(subst)) {
+        Some(s) => {
+            match lookup(s, "X") {
+                Some(v) => { assert(term_equals(v, Num(1)), "Should get X = 1") }
+                None => { assert(false, "X should be bound") }
+            }
+        }
+        None => { assert(false, "Should get substitution from Success") }
+    }
+
+    match get_substitution(Failure) {
+        None => { return }
+        Some(_) => { assert(false, "Should not get substitution from Failure") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: String Conversion
+// -----------------------------------------------------------------------------
+
+let test_result_to_string_success_empty: fn() -> void = fn() -> void {
+    let str: string = result_to_string(Success(empty_subst()))
+    assert(str == "true", "Empty success should be 'true'")
+    return
+}
+
+let test_result_to_string_failure: fn() -> void = fn() -> void {
+    let str: string = result_to_string(Failure)
+    assert(str == "false", "Failure should be 'false'")
+    return
+}
+
+let test_result_to_string_error: fn() -> void = fn() -> void {
+    let str: string = result_to_string(Error("test error"))
+    assert(str == "error: test error", "Error should include message")
+    return
+}
+
+let test_goals_to_string_empty: fn() -> void = fn() -> void {
+    let str: string = goals_to_string(Nil)
+    assert(str == "true", "Empty goals should be 'true'")
+    return
+}
+
+let test_goals_to_string_single: fn() -> void = fn() -> void {
+    let goals: Goals = Cons(Atom("foo"), Nil)
+    let str: string = goals_to_string(goals)
+    assert(str == "foo", "Single goal should be just the term")
+    return
+}
+
+let test_goals_to_string_multiple: fn() -> void = fn() -> void {
+    let goals: Goals = Cons(Atom("foo"), Cons(Atom("bar"), Nil))
+    let str: string = goals_to_string(goals)
+    assert(str == "foo, bar", "Multiple goals should be comma-separated")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Edge Cases
+// -----------------------------------------------------------------------------
+
+let test_prove_same_variable_twice: fn() -> void = fn() -> void {
+    // Create a program with fact: same(X, X).
+    var prog: Program = empty_program()
+    let fact: Clause = make_fact(
+        Compound("same", Cons(Var("X"), Cons(Var("X"), Nil)))
+    )
+    prog = add_clause(prog, fact)
+
+    // Query: same(1, 1) should succeed
+    let query1: Goals = Cons(
+        Compound("same", Cons(Num(1), Cons(Num(1), Nil))),
+        Nil
+    )
+    match prove(prog, query1) {
+        Success(_) => { }
+        _ => { assert(false, "same(1, 1) should succeed") }
+    }
+
+    // Query: same(1, 2) should fail
+    let query2: Goals = Cons(
+        Compound("same", Cons(Num(1), Cons(Num(2), Nil))),
+        Nil
+    )
+    match prove(prog, query2) {
+        Failure => { return }
+        _ => { assert(false, "same(1, 2) should fail") }
+    }
+    return
+}
+
+let test_prove_deeply_nested: fn() -> void = fn() -> void {
+    // Create a chain: a -> b -> c -> d -> e
+    var prog: Program = empty_program()
+    prog = add_clause(prog, make_fact(Compound("edge", Cons(Atom("a"), Cons(Atom("b"), Nil)))))
+    prog = add_clause(prog, make_fact(Compound("edge", Cons(Atom("b"), Cons(Atom("c"), Nil)))))
+    prog = add_clause(prog, make_fact(Compound("edge", Cons(Atom("c"), Cons(Atom("d"), Nil)))))
+    prog = add_clause(prog, make_fact(Compound("edge", Cons(Atom("d"), Cons(Atom("e"), Nil)))))
+
+    // path(X, Y) :- edge(X, Y).
+    // path(X, Z) :- edge(X, Y), path(Y, Z).
+    let path_base: Clause = make_rule(
+        Compound("path", Cons(Var("X"), Cons(Var("Y"), Nil))),
+        Cons(Compound("edge", Cons(Var("X"), Cons(Var("Y"), Nil))), Nil)
+    )
+    let path_rec: Clause = make_rule(
+        Compound("path", Cons(Var("X"), Cons(Var("Z"), Nil))),
+        Cons(
+            Compound("edge", Cons(Var("X"), Cons(Var("Y"), Nil))),
+            Cons(Compound("path", Cons(Var("Y"), Cons(Var("Z"), Nil))), Nil)
+        )
+    )
+    prog = add_clause(prog, path_base)
+    prog = add_clause(prog, path_rec)
+
+    // Query: path(a, e) - should succeed through the chain
+    let query: Goals = Cons(
+        Compound("path", Cons(Atom("a"), Cons(Atom("e"), Nil))),
+        Nil
+    )
+
+    match prove(prog, query) {
+        Success(_) => { return }
+        _ => { assert(false, "path(a, e) should succeed") }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, tail) => {
+                count = count + 1
+                current = tail
+            }
+        }
+    }
+    return count
+}
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running resolution tests...")
+
+    // Empty query
+    test_empty_query_succeeds()
+
+    // Simple facts
+    test_prove_simple_fact()
+    test_prove_fact_with_variable()
+    test_prove_fact_failure()
+    test_prove_nonexistent_predicate()
+
+    // Conjunction
+    test_prove_conjunction_success()
+    test_prove_conjunction_failure()
+
+    // Rules
+    test_prove_simple_rule()
+    test_prove_rule_with_variable()
+    test_prove_rule_failure()
+
+    // Recursive rules
+    test_prove_recursive_base_case()
+    test_prove_recursive_step()
+    test_prove_recursive_with_variable()
+
+    // Backtracking
+    test_backtracking_simple()
+    test_backtracking_in_rule()
+
+    // prove_all
+    test_prove_all_no_solutions()
+    test_prove_all_one_solution()
+    test_prove_all_multiple_solutions()
+    test_prove_all_recursive()
+
+    // Variable renaming
+    test_variable_renaming()
+
+    // Query result inspection
+    test_is_success()
+    test_is_failure()
+    test_is_error()
+    test_get_substitution()
+
+    // String conversion
+    test_result_to_string_success_empty()
+    test_result_to_string_failure()
+    test_result_to_string_error()
+    test_goals_to_string_empty()
+    test_goals_to_string_single()
+    test_goals_to_string_multiple()
+
+    // Edge cases
+    test_prove_same_variable_twice()
+    test_prove_deeply_nested()
+
+    std.io.println("All resolution tests passed!")
+    return
+}

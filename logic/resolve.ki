@@ -1,0 +1,412 @@
+// logic/resolve.ki - SLD Resolution with Backtracking
+//
+// This module implements the core resolution algorithm for Prolog-style
+// logic programming. It uses SLD (Selective Linear Definite clause) resolution
+// with depth-first search and backtracking.
+
+module logic.resolve
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// A goal is a term to be proven.
+pub type Goal = Term
+
+/// A conjunction of goals still to prove.
+pub type Goals = List[Goal]
+
+/// A choice point saves the state needed for backtracking.
+/// When we try a clause and it fails, we can backtrack to this point
+/// and try the next clause.
+pub type ChoicePoint = {
+    goals: Goals,                   // Current goals to prove
+    subst: Substitution,            // Current variable bindings
+    remaining_clauses: List[Clause], // Untried clauses for current goal
+    var_counter: i64                // Counter for variable renaming
+}
+
+/// The search state is a stack of choice points.
+/// The top of the stack is the current point of execution.
+pub type SearchState = List[ChoicePoint]
+
+/// Result of attempting to prove a query.
+pub type QueryResult =
+    | Success(Substitution)         // Found a solution with these bindings
+    | Failure                       // No (more) solutions exist
+    | Error(string)                 // An error occurred
+
+// -----------------------------------------------------------------------------
+// Constructors
+// -----------------------------------------------------------------------------
+
+/// Create an empty search state.
+pub let empty_state: fn() -> SearchState = fn() -> SearchState {
+    return Nil
+}
+
+/// Create the initial search state for a query.
+/// The initial state has one choice point with the query goals,
+/// an empty substitution, and no remaining clauses (they'll be found lazily).
+pub let initial_state: fn(Goals) -> SearchState = fn(query: Goals) -> SearchState {
+    match query {
+        Nil => {
+            // Empty query - trivially true
+            // Create a choice point that will immediately succeed
+            let cp: ChoicePoint = ChoicePoint {
+                goals: Nil,
+                subst: empty_subst(),
+                remaining_clauses: Nil,
+                var_counter: 0
+            }
+            return Cons(cp, Nil)
+        }
+        _ => {
+            // Non-empty query - create initial choice point
+            // remaining_clauses is Nil because we haven't looked up matching clauses yet
+            // This will be populated when we first try to resolve the goal
+            let cp: ChoicePoint = ChoicePoint {
+                goals: query,
+                subst: empty_subst(),
+                remaining_clauses: Nil,
+                var_counter: 0
+            }
+            return Cons(cp, Nil)
+        }
+    }
+}
+
+/// Create a choice point with specific values.
+pub let make_choice_point: fn(Goals, Substitution, List[Clause], i64) -> ChoicePoint =
+    fn(goals: Goals, subst: Substitution, clauses: List[Clause], counter: i64) -> ChoicePoint {
+        return ChoicePoint {
+            goals: goals,
+            subst: subst,
+            remaining_clauses: clauses,
+            var_counter: counter
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Single Resolution Step
+// -----------------------------------------------------------------------------
+
+/// Attempt a single resolution step: unify goal with clause head,
+/// then return the new goals (clause body + remaining goals) and updated substitution.
+///
+/// Returns None if unification fails.
+///
+/// Example:
+///   goal = parent(X, bob)
+///   clause = parent(tom, bob) :- []  (a fact)
+///   resolve_step unifies X=tom and returns ([], {X=tom})
+pub let resolve_step: fn(Goal, Goals, Substitution, Clause, i64) -> Option[(Goals, Substitution, i64)] =
+    fn(goal: Goal, rest_goals: Goals, subst: Substitution, clause: Clause, counter: i64) -> Option[(Goals, Substitution, i64)] {
+        // First, rename variables in the clause to avoid capture
+        let (renamed_clause, new_counter): (Clause, i64) = rename_variables(clause, counter)
+
+        // Attempt to unify the goal with the clause head
+        match unify(goal, renamed_clause.head, subst) {
+            None => {
+                // Unification failed
+                return None
+            }
+            Some(new_subst) => {
+                // Unification succeeded
+                // New goals = clause body (conditions to prove) + remaining goals
+                let new_goals: Goals = concat_goals(renamed_clause.body, rest_goals)
+                return Some((new_goals, new_subst, new_counter))
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Main Proving Functions
+// -----------------------------------------------------------------------------
+
+/// Prove a query against a program, returning the first solution.
+/// This is the main entry point for querying.
+///
+/// Example:
+///   prove(program, [parent(X, bob)])
+///   => Success({X = tom}) if parent(tom, bob) is in program
+pub let prove: fn(Program, Goals) -> QueryResult = fn(program: Program, query: Goals) -> QueryResult {
+    let state: SearchState = initial_state(query)
+    let (result, _): (QueryResult, SearchState) = search(program, state)
+    return result
+}
+
+/// Continue searching from a search state to get the next solution.
+/// Use this after getting a Success result to find more solutions.
+///
+/// Example:
+///   let (result1, state1) = prove_with_state(program, query)
+///   // result1 = Success({X = tom})
+///   let (result2, state2) = next_solution(program, state1)
+///   // result2 = Success({X = jane}) or Failure if no more solutions
+pub let next_solution: fn(Program, SearchState) -> (QueryResult, SearchState) =
+    fn(program: Program, state: SearchState) -> (QueryResult, SearchState) {
+        return search(program, state)
+    }
+
+/// Prove a query and return both the result and the search state.
+/// The search state can be used to find additional solutions.
+pub let prove_with_state: fn(Program, Goals) -> (QueryResult, SearchState) =
+    fn(program: Program, query: Goals) -> (QueryResult, SearchState) {
+        let state: SearchState = initial_state(query)
+        return search(program, state)
+    }
+
+/// Find all solutions to a query.
+/// Returns a list of substitutions, one for each solution.
+/// Warning: This will not terminate for queries with infinite solutions!
+pub let prove_all: fn(Program, Goals) -> List[Substitution] =
+    fn(program: Program, query: Goals) -> List[Substitution] {
+        let state: SearchState = initial_state(query)
+        return collect_solutions(program, state, Nil)
+    }
+
+// -----------------------------------------------------------------------------
+// Search Algorithm
+// -----------------------------------------------------------------------------
+
+/// The main search loop implementing depth-first search with backtracking.
+///
+/// Algorithm:
+/// 1. If state is empty, return Failure (no more choices)
+/// 2. Pop the top choice point
+/// 3. If goals are empty, return Success (found a solution)
+/// 4. Take the first goal
+/// 5. If remaining_clauses is empty, find matching clauses from program
+/// 6. Try each clause: unify, push new choice point, recurse
+/// 7. If no clause works, backtrack (pop to previous choice point)
+let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
+    fn(program: Program, state: SearchState) -> (QueryResult, SearchState) {
+        match state {
+            Nil => {
+                // No more choice points - search exhausted
+                return (Failure, Nil)
+            }
+            Cons(cp, rest_state) => {
+                match cp.goals {
+                    Nil => {
+                        // All goals proven - success!
+                        // Return the substitution and the remaining state for backtracking
+                        return (Success(cp.subst), rest_state)
+                    }
+                    Cons(goal, rest_goals) => {
+                        // Get clauses to try
+                        let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+
+                        // Try to find a solution with these clauses
+                        return try_clauses(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state)
+                    }
+                }
+            }
+        }
+    }
+
+/// Get clauses to try for a goal.
+/// If remaining_clauses is non-empty (we're backtracking), use those.
+/// Otherwise, find matching clauses from the program.
+let get_clauses_to_try: fn(Program, Goal, List[Clause]) -> List[Clause] =
+    fn(program: Program, goal: Goal, remaining: List[Clause]) -> List[Clause] {
+        match remaining {
+            Nil => {
+                // First time trying this goal - get matching clauses
+                return matching_clauses(program, goal)
+            }
+            _ => {
+                // Backtracking - use remaining clauses
+                return remaining
+            }
+        }
+    }
+
+/// Try each clause in turn until one succeeds or we run out.
+let try_clauses: fn(Program, Goal, Goals, Substitution, List[Clause], i64, SearchState) -> (QueryResult, SearchState) =
+    fn(program: Program, goal: Goal, rest_goals: Goals, subst: Substitution, clauses: List[Clause], counter: i64, rest_state: SearchState) -> (QueryResult, SearchState) {
+        match clauses {
+            Nil => {
+                // No more clauses to try - backtrack
+                return search(program, rest_state)
+            }
+            Cons(clause, more_clauses) => {
+                // Try this clause
+                match resolve_step(goal, rest_goals, subst, clause, counter) {
+                    None => {
+                        // Unification failed - try next clause
+                        return try_clauses(program, goal, rest_goals, subst, more_clauses, counter, rest_state)
+                    }
+                    Some((new_goals, new_subst, new_counter)) => {
+                        // Unification succeeded
+                        // Create a choice point for the alternative clauses (for backtracking)
+                        let alt_cp: ChoicePoint = ChoicePoint {
+                            goals: Cons(goal, rest_goals),
+                            subst: subst,
+                            remaining_clauses: more_clauses,
+                            var_counter: counter
+                        }
+
+                        // Create a choice point for the new state
+                        let new_cp: ChoicePoint = ChoicePoint {
+                            goals: new_goals,
+                            subst: new_subst,
+                            remaining_clauses: Nil,
+                            var_counter: new_counter
+                        }
+
+                        // Push both: new state on top, alternatives below
+                        // Only push alternative if there are more clauses
+                        var new_state: SearchState = rest_state
+                        match more_clauses {
+                            Nil => {
+                                // No alternatives
+                            }
+                            _ => {
+                                new_state = Cons(alt_cp, new_state)
+                            }
+                        }
+                        new_state = Cons(new_cp, new_state)
+
+                        // Continue search from new state
+                        return search(program, new_state)
+                    }
+                }
+            }
+        }
+    }
+
+/// Collect all solutions by repeatedly searching.
+let collect_solutions: fn(Program, SearchState, List[Substitution]) -> List[Substitution] =
+    fn(program: Program, state: SearchState, acc: List[Substitution]) -> List[Substitution] {
+        let (result, new_state): (QueryResult, SearchState) = search(program, state)
+        match result {
+            Success(subst) => {
+                // Found a solution - add it and continue searching
+                let new_acc: List[Substitution] = Cons(subst, acc)
+                return collect_solutions(program, new_state, new_acc)
+            }
+            Failure => {
+                // No more solutions - return accumulated (reversed to maintain order)
+                return reverse_subst_list(acc)
+            }
+            Error(_) => {
+                // Error occurred - return what we have
+                return reverse_subst_list(acc)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Query Result Inspection
+// -----------------------------------------------------------------------------
+
+/// Check if a query result is a success.
+pub let is_success: fn(QueryResult) -> bool = fn(result: QueryResult) -> bool {
+    match result {
+        Success(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if a query result is a failure.
+pub let is_failure: fn(QueryResult) -> bool = fn(result: QueryResult) -> bool {
+    match result {
+        Failure => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if a query result is an error.
+pub let is_error: fn(QueryResult) -> bool = fn(result: QueryResult) -> bool {
+    match result {
+        Error(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Get the substitution from a successful result.
+pub let get_substitution: fn(QueryResult) -> Option[Substitution] =
+    fn(result: QueryResult) -> Option[Substitution] {
+        match result {
+            Success(subst) => { return Some(subst) }
+            _ => { return None }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// String Conversion
+// -----------------------------------------------------------------------------
+
+/// Convert a query result to a string.
+pub let result_to_string: fn(QueryResult) -> string = fn(result: QueryResult) -> string {
+    match result {
+        Success(subst) => {
+            if is_empty(subst) {
+                return "true"
+            }
+            return subst_to_string(subst)
+        }
+        Failure => {
+            return "false"
+        }
+        Error(msg) => {
+            return "error: " + msg
+        }
+    }
+}
+
+/// Convert a list of goals to a string.
+pub let goals_to_string: fn(Goals) -> string = fn(goals: Goals) -> string {
+    match goals {
+        Nil => {
+            return "true"
+        }
+        Cons(goal, Nil) => {
+            return term_to_string(goal)
+        }
+        Cons(goal, rest) => {
+            return term_to_string(goal) + ", " + goals_to_string(rest)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Concatenate two lists of goals.
+let concat_goals: fn(Goals, Goals) -> Goals = fn(gs1: Goals, gs2: Goals) -> Goals {
+    match gs1 {
+        Nil => {
+            return gs2
+        }
+        Cons(head, tail) => {
+            return Cons(head, concat_goals(tail, gs2))
+        }
+    }
+}
+
+/// Reverse a list of substitutions.
+let reverse_subst_list: fn(List[Substitution]) -> List[Substitution] =
+    fn(lst: List[Substitution]) -> List[Substitution] {
+        var result: List[Substitution] = Nil
+        var current: List[Substitution] = lst
+        loop {
+            match current {
+                Nil => { break }
+                Cons(h, t) => {
+                    result = Cons(h, result)
+                    current = t
+                }
+            }
+        }
+        return result
+    }
