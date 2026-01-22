@@ -1,0 +1,989 @@
+// tests/test_builtins.ki - Tests for Built-in Predicates
+//
+// Tests cover: true, fail, false, =/2, \=/2, ==/2, \==/2
+// Also tests interaction with user-defined predicates and backtracking.
+
+module tests.test_builtins
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create an empty program for testing builtins only.
+let empty_prog: fn() -> Program = fn() -> Program {
+    return empty_program()
+}
+
+/// Create a program with a simple fact for mixed testing.
+let simple_prog: fn() -> Program = fn() -> Program {
+    var prog: Program = empty_program()
+
+    // foo(a)
+    let fact1: Clause = make_fact(
+        Compound("foo", Cons(Atom("a"), Nil))
+    )
+    prog = add_clause(prog, fact1)
+
+    // foo(b)
+    let fact2: Clause = make_fact(
+        Compound("foo", Cons(Atom("b"), Nil))
+    )
+    prog = add_clause(prog, fact2)
+
+    // bar(1)
+    let fact3: Clause = make_fact(
+        Compound("bar", Cons(Num(1), Nil))
+    )
+    prog = add_clause(prog, fact3)
+
+    return prog
+}
+
+// =============================================================================
+// Tests for true/0
+// =============================================================================
+
+let test_true_succeeds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+    let query: Goals = Cons(Atom("true"), Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            assert(is_empty(subst), "true should give empty substitution")
+        }
+        _ => { assert(false, "true should succeed") }
+    }
+    return
+}
+
+let test_true_in_conjunction: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // Query: foo(X), true
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Atom("true"), Nil)
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("a")), "X should be a")
+        }
+        _ => { assert(false, "foo(X), true should succeed") }
+    }
+    return
+}
+
+let test_true_after_binding: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = 5, true (using builtin = then true)
+    let unify_goal: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let query: Goals = Cons(unify_goal, Cons(Atom("true"), Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(5)), "X should be 5")
+        }
+        _ => { assert(false, "X = 5, true should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for fail/0 and false/0
+// =============================================================================
+
+let test_fail_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+    let query: Goals = Cons(Atom("fail"), Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "fail should fail") }
+    }
+    return
+}
+
+let test_false_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+    let query: Goals = Cons(Atom("false"), Nil)
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "false should fail") }
+    }
+    return
+}
+
+let test_fail_in_conjunction_fails: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // Query: foo(X), fail
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Atom("fail"), Nil)
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "foo(X), fail should fail") }
+    }
+    return
+}
+
+let test_fail_triggers_backtracking: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // This tests that fail causes backtracking
+    // foo(X), fail will try foo(a), fail (backtrack), foo(b), fail (backtrack), then fully fail
+
+    // Query: foo(X), fail
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Atom("fail"), Nil)
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "foo(X), fail should fail after exhausting alternatives") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for =/2 (Unification)
+// =============================================================================
+
+let test_unify_same_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo = foo
+    let query: Goals = Cons(
+        Compound("=", Cons(Atom("foo"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            assert(is_empty(subst), "foo = foo should give empty substitution")
+        }
+        _ => { assert(false, "foo = foo should succeed") }
+    }
+    return
+}
+
+let test_unify_different_atoms_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo = bar
+    let query: Goals = Cons(
+        Compound("=", Cons(Atom("foo"), Cons(Atom("bar"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "foo = bar should fail") }
+    }
+    return
+}
+
+let test_unify_var_with_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo
+    let query: Goals = Cons(
+        Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("foo")), "X should be foo")
+        }
+        _ => { assert(false, "X = foo should succeed") }
+    }
+    return
+}
+
+let test_unify_var_with_number: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = 42
+    let query: Goals = Cons(
+        Compound("=", Cons(Var("X"), Cons(Num(42), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(42)), "X should be 42")
+        }
+        _ => { assert(false, "X = 42 should succeed") }
+    }
+    return
+}
+
+let test_unify_two_vars: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = Y
+    let query: Goals = Cons(
+        Compound("=", Cons(Var("X"), Cons(Var("Y"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            // X and Y should be unified (one bound to the other)
+            let x_val: Term = apply(subst, Var("X"))
+            let y_val: Term = apply(subst, Var("Y"))
+            assert(term_equals(x_val, y_val), "X and Y should be unified")
+        }
+        _ => { assert(false, "X = Y should succeed") }
+    }
+    return
+}
+
+let test_unify_compound_terms: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: f(X, 2) = f(1, Y)
+    let left: Term = Compound("f", Cons(Var("X"), Cons(Num(2), Nil)))
+    let right: Term = Compound("f", Cons(Num(1), Cons(Var("Y"), Nil)))
+    let query: Goals = Cons(
+        Compound("=", Cons(left, Cons(right, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let y_val: Term = apply(subst, Var("Y"))
+            assert(term_equals(x_val, Num(1)), "X should be 1")
+            assert(term_equals(y_val, Num(2)), "Y should be 2")
+        }
+        _ => { assert(false, "f(X, 2) = f(1, Y) should succeed") }
+    }
+    return
+}
+
+let test_unify_with_list: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: [H | T] = [1, 2, 3]
+    // [H | T] is Compound(".", [H, T])
+    // [1, 2, 3] is Compound(".", [1, Compound(".", [2, Compound(".", [3, []])])])
+
+    let left: Term = Compound(LIST_CONS, Cons(Var("H"), Cons(Var("T"), Nil)))
+    let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+
+    let query: Goals = Cons(
+        Compound("=", Cons(left, Cons(list123, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let h_val: Term = apply(subst, Var("H"))
+            assert(term_equals(h_val, Num(1)), "H should be 1")
+
+            let t_val: Term = apply(subst, Var("T"))
+            let expected_tail: Term = list_to_term(Cons(Num(2), Cons(Num(3), Nil)))
+            assert(term_equals(t_val, expected_tail), "T should be [2, 3]")
+        }
+        _ => { assert(false, "[H | T] = [1, 2, 3] should succeed") }
+    }
+    return
+}
+
+let test_unify_occurs_check_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = f(X) - should fail due to occurs check
+    let query: Goals = Cons(
+        Compound("=", Cons(Var("X"), Cons(Compound("f", Cons(Var("X"), Nil)), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X = f(X) should fail due to occurs check") }
+    }
+    return
+}
+
+let test_unify_chain: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = Y, Y = Z, Z = 42
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let g2: Term = Compound("=", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let g3: Term = Compound("=", Cons(Var("Z"), Cons(Num(42), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Cons(g3, Nil)))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let y_val: Term = apply(subst, Var("Y"))
+            let z_val: Term = apply(subst, Var("Z"))
+            assert(term_equals(x_val, Num(42)), "X should be 42")
+            assert(term_equals(y_val, Num(42)), "Y should be 42")
+            assert(term_equals(z_val, Num(42)), "Z should be 42")
+        }
+        _ => { assert(false, "X = Y, Y = Z, Z = 42 should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for \=/2 (Not Unifiable)
+// =============================================================================
+
+let test_not_unify_different_atoms: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo \= bar
+    let query: Goals = Cons(
+        Compound("\\=", Cons(Atom("foo"), Cons(Atom("bar"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            assert(is_empty(subst), "foo \\= bar should give empty substitution")
+        }
+        _ => { assert(false, "foo \\= bar should succeed") }
+    }
+    return
+}
+
+let test_not_unify_same_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo \= foo
+    let query: Goals = Cons(
+        Compound("\\=", Cons(Atom("foo"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "foo \\= foo should fail") }
+    }
+    return
+}
+
+let test_not_unify_var_with_itself_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X \= X
+    let query: Goals = Cons(
+        Compound("\\=", Cons(Var("X"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X \\= X should fail") }
+    }
+    return
+}
+
+let test_not_unify_unbound_vars: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X \= Y (where X and Y are different unbound variables)
+    // This should FAIL because X and Y can be unified
+    let query: Goals = Cons(
+        Compound("\\=", Cons(Var("X"), Cons(Var("Y"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X \\= Y should fail (they can be unified)") }
+    }
+    return
+}
+
+let test_not_unify_different_structures: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: f(1) \= f(2)
+    let left: Term = Compound("f", Cons(Num(1), Nil))
+    let right: Term = Compound("f", Cons(Num(2), Nil))
+    let query: Goals = Cons(
+        Compound("\\=", Cons(left, Cons(right, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "f(1) \\= f(2) should succeed") }
+    }
+    return
+}
+
+let test_not_unify_preserves_substitution: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = 1, 1 \= 2
+    // The X = 1 binding should still exist after \=
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Num(1), Nil)))
+    let g2: Term = Compound("\\=", Cons(Num(1), Cons(Num(2), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Num(1)), "X should still be 1")
+        }
+        _ => { assert(false, "X = 1, 1 \\= 2 should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for ==/2 (Structural Equality)
+// =============================================================================
+
+let test_struct_equal_same_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo == foo
+    let query: Goals = Cons(
+        Compound("==", Cons(Atom("foo"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "foo == foo should succeed") }
+    }
+    return
+}
+
+let test_struct_equal_different_atoms_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo == bar
+    let query: Goals = Cons(
+        Compound("==", Cons(Atom("foo"), Cons(Atom("bar"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "foo == bar should fail") }
+    }
+    return
+}
+
+let test_struct_equal_same_var: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X == X (same variable)
+    let query: Goals = Cons(
+        Compound("==", Cons(Var("X"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "X == X should succeed") }
+    }
+    return
+}
+
+let test_struct_equal_different_vars_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X == Y (different unbound variables)
+    let query: Goals = Cons(
+        Compound("==", Cons(Var("X"), Cons(Var("Y"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X == Y should fail (different unbound vars)") }
+    }
+    return
+}
+
+let test_struct_equal_var_vs_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X == foo (unbound X vs atom)
+    let query: Goals = Cons(
+        Compound("==", Cons(Var("X"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X == foo should fail (unbound var vs atom)") }
+    }
+    return
+}
+
+let test_struct_equal_bound_var: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo, X == foo
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+    let g2: Term = Compound("==", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("foo")), "X should be foo")
+        }
+        _ => { assert(false, "X = foo, X == foo should succeed") }
+    }
+    return
+}
+
+let test_struct_equal_unified_vars: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = Y, X == Y (X and Y unified together)
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let g2: Term = Compound("==", Cons(Var("X"), Cons(Var("Y"), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "X = Y, X == Y should succeed") }
+    }
+    return
+}
+
+let test_struct_equal_compounds: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: f(1, 2) == f(1, 2)
+    let t: Term = Compound("f", Cons(Num(1), Cons(Num(2), Nil)))
+    let query: Goals = Cons(
+        Compound("==", Cons(t, Cons(t, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "f(1, 2) == f(1, 2) should succeed") }
+    }
+    return
+}
+
+let test_struct_equal_no_binding: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo == foo - should not create any bindings
+    let query: Goals = Cons(
+        Compound("==", Cons(Atom("foo"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            assert(is_empty(subst), "== should not create bindings")
+        }
+        _ => { assert(false, "foo == foo should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for \==/2 (Structural Inequality)
+// =============================================================================
+
+let test_struct_not_equal_different_atoms: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo \== bar
+    let query: Goals = Cons(
+        Compound("\\==", Cons(Atom("foo"), Cons(Atom("bar"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "foo \\== bar should succeed") }
+    }
+    return
+}
+
+let test_struct_not_equal_same_atom_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: foo \== foo
+    let query: Goals = Cons(
+        Compound("\\==", Cons(Atom("foo"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "foo \\== foo should fail") }
+    }
+    return
+}
+
+let test_struct_not_equal_same_var_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X \== X
+    let query: Goals = Cons(
+        Compound("\\==", Cons(Var("X"), Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X \\== X should fail") }
+    }
+    return
+}
+
+let test_struct_not_equal_different_vars: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X \== Y (different unbound variables)
+    let query: Goals = Cons(
+        Compound("\\==", Cons(Var("X"), Cons(Var("Y"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "X \\== Y should succeed (different unbound vars)") }
+    }
+    return
+}
+
+let test_struct_not_equal_var_vs_atom: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X \== foo (unbound var vs atom)
+    let query: Goals = Cons(
+        Compound("\\==", Cons(Var("X"), Cons(Atom("foo"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "X \\== foo should succeed (var is not atom)") }
+    }
+    return
+}
+
+let test_struct_not_equal_bound_var_same_fails: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo, X \== foo
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+    let g2: Term = Compound("\\==", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Failure => { return }
+        _ => { assert(false, "X = foo, X \\== foo should fail") }
+    }
+    return
+}
+
+let test_struct_not_equal_bound_var_different: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: X = foo, X \== bar
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Atom("foo"), Nil)))
+    let g2: Term = Compound("\\==", Cons(Var("X"), Cons(Atom("bar"), Nil)))
+
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("foo")), "X should be foo")
+        }
+        _ => { assert(false, "X = foo, X \\== bar should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for Builtins with User-Defined Predicates
+// =============================================================================
+
+let test_builtin_with_user_predicate: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // Query: foo(X), X = a
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Compound("=", Cons(Var("X"), Cons(Atom("a"), Nil))), Nil)
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("a")), "X should be a")
+        }
+        _ => { assert(false, "foo(X), X = a should succeed") }
+    }
+    return
+}
+
+let test_builtin_filters_solutions: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // Query: foo(X), X \== a
+    // foo(X) gives X=a first, then X=b
+    // X \== a fails for X=a, succeeds for X=b
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Compound("\\==", Cons(Var("X"), Cons(Atom("a"), Nil))), Nil)
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, Atom("b")), "X should be b (filtered out a)")
+        }
+        _ => { assert(false, "foo(X), X \\== a should succeed with X=b") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for Multiple Solutions with Builtins
+// =============================================================================
+
+let test_all_solutions_with_true: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // Query: foo(X), true
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Atom("true"), Nil)
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+
+    assert(count == 2, "foo(X), true should have 2 solutions")
+    return
+}
+
+let test_all_solutions_with_filter: fn() -> void = fn() -> void {
+    let prog: Program = simple_prog()
+
+    // Query: foo(X), X \== a
+    let query: Goals = Cons(
+        Compound("foo", Cons(Var("X"), Nil)),
+        Cons(Compound("\\==", Cons(Var("X"), Cons(Atom("a"), Nil))), Nil)
+    )
+
+    let solutions: List[Substitution] = prove_all(prog, query)
+    let count: i64 = list_length(solutions)
+
+    assert(count == 1, "foo(X), X \\== a should have 1 solution")
+    return
+}
+
+// =============================================================================
+// Tests for BuiltinResult Type
+// =============================================================================
+
+let test_builtin_result_is_success: fn() -> void = fn() -> void {
+    let result: BuiltinResult = BSuccess(Nil, empty_subst())
+    assert(is_builtin_success(result), "BSuccess should be success")
+    assert(not is_builtin_failure(result), "BSuccess should not be failure")
+    assert(not is_not_builtin(result), "BSuccess should not be not_builtin")
+    assert(not is_builtin_error(result), "BSuccess should not be error")
+    return
+}
+
+let test_builtin_result_is_failure: fn() -> void = fn() -> void {
+    let result: BuiltinResult = BFailure
+    assert(not is_builtin_success(result), "BFailure should not be success")
+    assert(is_builtin_failure(result), "BFailure should be failure")
+    assert(not is_not_builtin(result), "BFailure should not be not_builtin")
+    assert(not is_builtin_error(result), "BFailure should not be error")
+    return
+}
+
+let test_builtin_result_is_not_builtin: fn() -> void = fn() -> void {
+    let result: BuiltinResult = BNotBuiltin
+    assert(not is_builtin_success(result), "BNotBuiltin should not be success")
+    assert(not is_builtin_failure(result), "BNotBuiltin should not be failure")
+    assert(is_not_builtin(result), "BNotBuiltin should be not_builtin")
+    assert(not is_builtin_error(result), "BNotBuiltin should not be error")
+    return
+}
+
+let test_builtin_result_is_error: fn() -> void = fn() -> void {
+    let result: BuiltinResult = BError("test error")
+    assert(not is_builtin_success(result), "BError should not be success")
+    assert(not is_builtin_failure(result), "BError should not be failure")
+    assert(not is_not_builtin(result), "BError should not be not_builtin")
+    assert(is_builtin_error(result), "BError should be error")
+    return
+}
+
+// =============================================================================
+// Tests for try_builtin Dispatcher
+// =============================================================================
+
+let test_try_builtin_unknown_predicate: fn() -> void = fn() -> void {
+    let goal: Term = Compound("unknown_predicate", Cons(Num(1), Nil))
+    let result: BuiltinResult = try_builtin(goal, Nil, empty_subst())
+
+    assert(is_not_builtin(result), "Unknown predicate should return BNotBuiltin")
+    return
+}
+
+let test_try_builtin_true: fn() -> void = fn() -> void {
+    let goal: Term = Atom("true")
+    let result: BuiltinResult = try_builtin(goal, Nil, empty_subst())
+
+    assert(is_builtin_success(result), "true should return BSuccess")
+    return
+}
+
+let test_try_builtin_fail: fn() -> void = fn() -> void {
+    let goal: Term = Atom("fail")
+    let result: BuiltinResult = try_builtin(goal, Nil, empty_subst())
+
+    assert(is_builtin_failure(result), "fail should return BFailure")
+    return
+}
+
+let test_try_builtin_unify: fn() -> void = fn() -> void {
+    let goal: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let result: BuiltinResult = try_builtin(goal, Nil, empty_subst())
+
+    assert(is_builtin_success(result), "= should return BSuccess")
+    return
+}
+
+// =============================================================================
+// Helper Functions
+// =============================================================================
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}

@@ -101,15 +101,15 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for file loading
 
 ### 2.5 Basic Builtins (`logic/builtins/control.ki`)
-- [ ] Define `BuiltinResult` type
-- [ ] Implement builtin dispatch in resolver
-- [ ] Implement `true` (always succeeds)
-- [ ] Implement `fail` / `false` (always fails)
-- [ ] Implement `=` (unification)
-- [ ] Implement `\=` (not unifiable)
-- [ ] Implement `==` (structural equality)
-- [ ] Implement `\==` (structural inequality)
-- [ ] Write tests for all basic builtins
+- [x] Define `BuiltinResult` type
+- [x] Implement builtin dispatch in resolver
+- [x] Implement `true` (always succeeds)
+- [x] Implement `fail` / `false` (always fails)
+- [x] Implement `=` (unification)
+- [x] Implement `\=` (not unifiable)
+- [x] Implement `==` (structural equality)
+- [x] Implement `\==` (structural inequality)
+- [x] Write tests for all basic builtins
 
 ### 2.6 Enhanced REPL
 - [ ] Integrate parser for query input

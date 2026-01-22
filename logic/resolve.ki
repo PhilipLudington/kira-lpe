@@ -11,6 +11,7 @@ import logic.substitution
 import logic.unify
 import logic.clause
 import logic.program
+import logic.builtins.control
 
 // -----------------------------------------------------------------------------
 // Types
@@ -201,11 +202,37 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                         return (Success(cp.subst), rest_state)
                     }
                     Cons(goal, rest_goals) => {
-                        // Get clauses to try
-                        let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+                        // First, check if this goal is a builtin predicate
+                        let builtin_result: BuiltinResult = try_builtin(goal, rest_goals, cp.subst)
 
-                        // Try to find a solution with these clauses
-                        return try_clauses(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state)
+                        match builtin_result {
+                            BSuccess(new_goals, new_subst) => {
+                                // Builtin succeeded - create new choice point and continue
+                                let new_cp: ChoicePoint = ChoicePoint {
+                                    goals: new_goals,
+                                    subst: new_subst,
+                                    remaining_clauses: Nil,
+                                    var_counter: cp.var_counter
+                                }
+                                return search(program, Cons(new_cp, rest_state))
+                            }
+                            BFailure => {
+                                // Builtin failed - backtrack
+                                return search(program, rest_state)
+                            }
+                            BError(msg) => {
+                                // Builtin error - report it
+                                return (Error(msg), Nil)
+                            }
+                            BNotBuiltin => {
+                                // Not a builtin - use normal clause resolution
+                                // Get clauses to try
+                                let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
+
+                                // Try to find a solution with these clauses
+                                return try_clauses(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state)
+                            }
+                        }
                     }
                 }
             }

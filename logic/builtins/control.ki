@@ -1,0 +1,292 @@
+// logic/builtins/control.ki - Basic Control Builtins
+//
+// This module implements basic built-in predicates for control flow
+// and unification operations: true, fail, =, \=, ==, \==
+
+module logic.builtins.control
+
+import logic.term
+import logic.substitution
+import logic.unify
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// Result of attempting to execute a builtin predicate.
+///
+/// Builtins can:
+/// - Succeed with new goals and substitution (BSuccess)
+/// - Fail (BFailure) - triggers backtracking
+/// - Not be a builtin (BNotBuiltin) - fall through to normal clause matching
+/// - Report an error (BError) - invalid usage
+pub type BuiltinResult =
+    | BSuccess(Goals, Substitution)   // Remaining goals and updated substitution
+    | BFailure                        // Builtin failed, backtrack
+    | BNotBuiltin                     // Not a builtin, use normal resolution
+    | BError(string)                  // Error occurred
+
+/// Goals type alias (same as in resolve.ki)
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a builtin predicate.
+///
+/// Checks if the goal matches a known builtin and executes it.
+/// Returns BNotBuiltin if the goal is not a builtin predicate.
+///
+/// Currently supported builtins:
+/// - true/0: Always succeeds
+/// - fail/0, false/0: Always fails
+/// - =/2: Unification
+/// - \=/2: Not unifiable
+/// - ==/2: Structural equality
+/// - \==/2: Structural inequality
+pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // First, walk the goal to resolve any bound variables at the top level
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            // Atoms: true, fail, false
+            Atom(name) => {
+                match name {
+                    "true" => {
+                        return builtin_true(rest_goals, subst)
+                    }
+                    "fail" => {
+                        return builtin_fail()
+                    }
+                    "false" => {
+                        return builtin_fail()
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+
+            // Compound terms: =/2, \=/2, ==/2, \==/2
+            Compound(functor, args) => {
+                match functor {
+                    "=" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_unify)
+                    }
+                    "\\=" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_not_unifiable)
+                    }
+                    "==" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_struct_equal)
+                    }
+                    "\\==" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_struct_not_equal)
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+
+            // Variables and numbers are not builtins
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+/// Dispatch a binary builtin (arity 2) with argument extraction.
+let dispatch_binary: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Cons(arg2, Nil)) => {
+                return handler(arg1, arg2, rest_goals, subst)
+            }
+            _ => {
+                return BError("Binary predicate requires exactly 2 arguments")
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Builtin Implementations
+// -----------------------------------------------------------------------------
+
+/// true/0 - Always succeeds.
+/// Simply continues with the remaining goals.
+let builtin_true: fn(Goals, Substitution) -> BuiltinResult =
+    fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return BSuccess(rest_goals, subst)
+    }
+
+/// fail/0 (and false/0) - Always fails.
+/// Forces backtracking.
+let builtin_fail: fn() -> BuiltinResult = fn() -> BuiltinResult {
+    return BFailure
+}
+
+/// =/2 - Unification.
+/// Succeeds if the two arguments can be unified.
+/// Updates the substitution with any new bindings.
+///
+/// Examples:
+///   X = 5      succeeds with X bound to 5
+///   foo = foo  succeeds with no new bindings
+///   foo = bar  fails
+///   f(X) = f(1) succeeds with X bound to 1
+let builtin_unify: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        match unify(t1, t2, subst) {
+            Some(new_subst) => {
+                return BSuccess(rest_goals, new_subst)
+            }
+            None => {
+                return BFailure
+            }
+        }
+    }
+
+/// \=/2 - Not unifiable.
+/// Succeeds if the two arguments cannot be unified.
+/// Does not modify the substitution.
+///
+/// Examples:
+///   foo \= bar  succeeds (they are different atoms)
+///   X \= X      fails (a variable unifies with itself)
+///   f(1) \= f(2) succeeds (different arguments)
+let builtin_not_unifiable: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        match unify(t1, t2, subst) {
+            Some(_) => {
+                // They unify, so \= fails
+                return BFailure
+            }
+            None => {
+                // They don't unify, so \= succeeds
+                // Note: we don't change the substitution
+                return BSuccess(rest_goals, subst)
+            }
+        }
+    }
+
+/// ==/2 - Structural equality (no unification).
+/// Succeeds if the two arguments are structurally identical
+/// after applying the current substitution.
+/// Does not create any new bindings.
+///
+/// Examples:
+///   foo == foo       succeeds
+///   X == X           succeeds (same variable)
+///   X == Y           fails if X and Y are different unbound variables
+///   X == foo         fails if X is unbound; succeeds if X is bound to foo
+let builtin_struct_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the actual values
+        let v1: Term = apply(subst, t1)
+        let v2: Term = apply(subst, t2)
+
+        if term_equals(v1, v2) {
+            return BSuccess(rest_goals, subst)
+        } else {
+            return BFailure
+        }
+    }
+
+/// \==/2 - Structural inequality (no unification).
+/// Succeeds if the two arguments are NOT structurally identical
+/// after applying the current substitution.
+/// Does not create any new bindings.
+///
+/// Examples:
+///   foo \== bar      succeeds
+///   X \== X          fails (same variable)
+///   X \== Y          succeeds if X and Y are different unbound variables
+///   X \== foo        succeeds if X is unbound; fails if X is bound to foo
+let builtin_struct_not_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+    fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the actual values
+        let v1: Term = apply(subst, t1)
+        let v2: Term = apply(subst, t2)
+
+        if term_equals(v1, v2) {
+            return BFailure
+        } else {
+            return BSuccess(rest_goals, subst)
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Inspection Functions
+// -----------------------------------------------------------------------------
+
+/// Check if a builtin result is success.
+pub let is_builtin_success: fn(BuiltinResult) -> bool =
+    fn(result: BuiltinResult) -> bool {
+        match result {
+            BSuccess(_, _) => { return true }
+            _ => { return false }
+        }
+    }
+
+/// Check if a builtin result is failure.
+pub let is_builtin_failure: fn(BuiltinResult) -> bool =
+    fn(result: BuiltinResult) -> bool {
+        match result {
+            BFailure => { return true }
+            _ => { return false }
+        }
+    }
+
+/// Check if a goal is not a builtin.
+pub let is_not_builtin: fn(BuiltinResult) -> bool =
+    fn(result: BuiltinResult) -> bool {
+        match result {
+            BNotBuiltin => { return true }
+            _ => { return false }
+        }
+    }
+
+/// Check if a builtin result is an error.
+pub let is_builtin_error: fn(BuiltinResult) -> bool =
+    fn(result: BuiltinResult) -> bool {
+        match result {
+            BError(_) => { return true }
+            _ => { return false }
+        }
+    }
+
+/// Convert a builtin result to a string (for debugging).
+pub let builtin_result_to_string: fn(BuiltinResult) -> string =
+    fn(result: BuiltinResult) -> string {
+        match result {
+            BSuccess(goals, subst) => {
+                return "BSuccess(" + goals_to_string(goals) + ", " + subst_to_string(subst) + ")"
+            }
+            BFailure => {
+                return "BFailure"
+            }
+            BNotBuiltin => {
+                return "BNotBuiltin"
+            }
+            BError(msg) => {
+                return "BError(" + msg + ")"
+            }
+        }
+    }
+
+/// Convert goals to string (local helper).
+let goals_to_string: fn(Goals) -> string = fn(goals: Goals) -> string {
+    match goals {
+        Nil => {
+            return "[]"
+        }
+        Cons(goal, Nil) => {
+            return "[" + term_to_string(goal) + "]"
+        }
+        Cons(goal, rest) => {
+            return "[" + term_to_string(goal) + ", ...]"
+        }
+    }
+}
