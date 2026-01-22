@@ -1,0 +1,615 @@
+// tests/test_parser.ki - Tests for Parser
+//
+// Tests cover: atoms, variables, numbers, compound terms, lists,
+// clauses, goals, operators, and error handling.
+
+module tests.test_parser
+
+import logic.term
+import logic.clause
+import logic.parser.parser
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Check if term parsing succeeded and returned expected term.
+let check_term: fn(string, Term) -> bool =
+    fn(input: string, expected: Term) -> bool {
+        let result: Result[Term, ParseError] = parse_term_string(input)
+        match result {
+            Ok(term) => {
+                return term_equals(term, expected)
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check if clause parsing succeeded and matches expected.
+let check_clause: fn(string, Term, List[Term]) -> bool =
+    fn(input: string, expected_head: Term, expected_body: List[Term]) -> bool {
+        let result: Result[Clause, ParseError] = parse_clause_string(input)
+        match result {
+            Ok(clause) => {
+                if not term_equals(clause.head, expected_head) {
+                    return false
+                }
+                return term_list_equals(clause.body, expected_body)
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check if query parsing succeeded and matches expected goals.
+let check_query: fn(string, List[Term]) -> bool =
+    fn(input: string, expected: List[Term]) -> bool {
+        let result: Result[List[Term], ParseError] = parse_query_string(input)
+        match result {
+            Ok(goals) => {
+                return term_list_equals(goals, expected)
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check if program parsing succeeded and returned expected number of clauses.
+let check_program_count: fn(string, i64) -> bool =
+    fn(input: string, expected_count: i64) -> bool {
+        let result: Result[List[Clause], ParseError] = parse_program_string(input)
+        match result {
+            Ok(clauses) => {
+                return list_length(clauses) == expected_count
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check if term parsing failed.
+let check_term_error: fn(string) -> bool =
+    fn(input: string) -> bool {
+        let result: Result[Term, ParseError] = parse_term_string(input)
+        match result {
+            Ok(_) => { return false }
+            Err(_) => { return true }
+        }
+    }
+
+/// Check if clause parsing failed.
+let check_clause_error: fn(string) -> bool =
+    fn(input: string) -> bool {
+        let result: Result[Clause, ParseError] = parse_clause_string(input)
+        match result {
+            Ok(_) => { return false }
+            Err(_) => { return true }
+        }
+    }
+
+/// Compare two term lists for equality.
+let term_list_equals: fn(List[Term], List[Term]) -> bool =
+    fn(ts1: List[Term], ts2: List[Term]) -> bool {
+        match (ts1, ts2) {
+            (Nil, Nil) => { return true }
+            (Cons(h1, t1), Cons(h2, t2)) => {
+                if not term_equals(h1, h2) {
+                    return false
+                }
+                return term_list_equals(t1, t2)
+            }
+            _ => { return false }
+        }
+    }
+
+/// Get length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+// -----------------------------------------------------------------------------
+// Test: Atoms
+// -----------------------------------------------------------------------------
+
+let test_parse_simple_atom: fn() -> void = fn() -> void {
+    assert(check_term("foo", Atom("foo")), "Should parse simple atom")
+    return
+}
+
+let test_parse_atom_with_underscore: fn() -> void = fn() -> void {
+    assert(check_term("foo_bar", Atom("foo_bar")), "Should parse atom with underscore")
+    return
+}
+
+let test_parse_atom_with_digits: fn() -> void = fn() -> void {
+    assert(check_term("foo123", Atom("foo123")), "Should parse atom with digits")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Variables
+// -----------------------------------------------------------------------------
+
+let test_parse_simple_variable: fn() -> void = fn() -> void {
+    assert(check_term("X", Var("X")), "Should parse simple variable")
+    return
+}
+
+let test_parse_variable_with_lowercase: fn() -> void = fn() -> void {
+    assert(check_term("Foo", Var("Foo")), "Should parse variable starting uppercase")
+    return
+}
+
+let test_parse_underscore_variable: fn() -> void = fn() -> void {
+    assert(check_term("_", Var("_")), "Should parse anonymous variable")
+    return
+}
+
+let test_parse_named_underscore_variable: fn() -> void = fn() -> void {
+    assert(check_term("_Temp", Var("_Temp")), "Should parse named underscore variable")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Numbers
+// -----------------------------------------------------------------------------
+
+let test_parse_zero: fn() -> void = fn() -> void {
+    assert(check_term("0", Num(0)), "Should parse zero")
+    return
+}
+
+let test_parse_positive_number: fn() -> void = fn() -> void {
+    assert(check_term("42", Num(42)), "Should parse positive number")
+    return
+}
+
+let test_parse_negative_number: fn() -> void = fn() -> void {
+    assert(check_term("-7", Num(-7)), "Should parse negative number")
+    return
+}
+
+let test_parse_large_number: fn() -> void = fn() -> void {
+    assert(check_term("1234567890", Num(1234567890)), "Should parse large number")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Compound Terms
+// -----------------------------------------------------------------------------
+
+let test_parse_compound_one_arg: fn() -> void = fn() -> void {
+    let expected: Term = Compound("foo", Cons(Var("X"), Nil))
+    assert(check_term("foo(X)", expected), "Should parse compound with one arg")
+    return
+}
+
+let test_parse_compound_two_args: fn() -> void = fn() -> void {
+    let expected: Term = Compound("foo", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    assert(check_term("foo(X, Y)", expected), "Should parse compound with two args")
+    return
+}
+
+let test_parse_compound_three_args: fn() -> void = fn() -> void {
+    let expected: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Cons(Var("X"), Nil))))
+    assert(check_term("foo(a, 1, X)", expected), "Should parse compound with three args")
+    return
+}
+
+let test_parse_nested_compound: fn() -> void = fn() -> void {
+    let inner: Term = Compound("bar", Cons(Var("X"), Nil))
+    let expected: Term = Compound("foo", Cons(inner, Nil))
+    assert(check_term("foo(bar(X))", expected), "Should parse nested compound")
+    return
+}
+
+let test_parse_deeply_nested: fn() -> void = fn() -> void {
+    let c: Term = Compound("c", Cons(Num(1), Nil))
+    let b: Term = Compound("b", Cons(c, Nil))
+    let expected: Term = Compound("a", Cons(b, Nil))
+    assert(check_term("a(b(c(1)))", expected), "Should parse deeply nested compound")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Lists
+// -----------------------------------------------------------------------------
+
+let test_parse_empty_list: fn() -> void = fn() -> void {
+    assert(check_term("[]", Atom("[]")), "Should parse empty list")
+    return
+}
+
+let test_parse_single_element_list: fn() -> void = fn() -> void {
+    let expected: Term = cons_term(Num(1), Atom("[]"))
+    assert(check_term("[1]", expected), "Should parse single element list")
+    return
+}
+
+let test_parse_multi_element_list: fn() -> void = fn() -> void {
+    let expected: Term = cons_term(Num(1), cons_term(Num(2), cons_term(Num(3), Atom("[]"))))
+    assert(check_term("[1, 2, 3]", expected), "Should parse multi element list")
+    return
+}
+
+let test_parse_list_with_atoms: fn() -> void = fn() -> void {
+    let expected: Term = cons_term(Atom("a"), cons_term(Atom("b"), cons_term(Atom("c"), Atom("[]"))))
+    assert(check_term("[a, b, c]", expected), "Should parse list with atoms")
+    return
+}
+
+let test_parse_list_with_variables: fn() -> void = fn() -> void {
+    let expected: Term = cons_term(Var("X"), cons_term(Var("Y"), Atom("[]")))
+    assert(check_term("[X, Y]", expected), "Should parse list with variables")
+    return
+}
+
+let test_parse_list_with_tail: fn() -> void = fn() -> void {
+    let expected: Term = cons_term(Var("H"), Var("T"))
+    assert(check_term("[H|T]", expected), "Should parse list with tail variable")
+    return
+}
+
+let test_parse_list_multiple_elements_with_tail: fn() -> void = fn() -> void {
+    let expected: Term = cons_term(Num(1), cons_term(Num(2), Var("Rest")))
+    assert(check_term("[1, 2 | Rest]", expected), "Should parse list with multiple elements and tail")
+    return
+}
+
+let test_parse_nested_list: fn() -> void = fn() -> void {
+    let inner: Term = cons_term(Num(1), cons_term(Num(2), Atom("[]")))
+    let expected: Term = cons_term(inner, cons_term(Num(3), Atom("[]")))
+    assert(check_term("[[1, 2], 3]", expected), "Should parse nested list")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Operators
+// -----------------------------------------------------------------------------
+
+let test_parse_equals_op: fn() -> void = fn() -> void {
+    let expected: Term = Compound("=", Cons(Var("X"), Cons(Num(1), Nil)))
+    assert(check_term("X = 1", expected), "Should parse equals operator")
+    return
+}
+
+let test_parse_plus_op: fn() -> void = fn() -> void {
+    let expected: Term = Compound("+", Cons(Var("X"), Cons(Num(1), Nil)))
+    assert(check_term("X + 1", expected), "Should parse plus operator")
+    return
+}
+
+let test_parse_minus_op: fn() -> void = fn() -> void {
+    let expected: Term = Compound("-", Cons(Var("X"), Cons(Num(1), Nil)))
+    assert(check_term("X - 1", expected), "Should parse minus operator")
+    return
+}
+
+let test_parse_multiply_op: fn() -> void = fn() -> void {
+    let expected: Term = Compound("*", Cons(Var("X"), Cons(Num(2), Nil)))
+    assert(check_term("X * 2", expected), "Should parse multiply operator")
+    return
+}
+
+let test_parse_divide_op: fn() -> void = fn() -> void {
+    let expected: Term = Compound("/", Cons(Var("X"), Cons(Num(2), Nil)))
+    assert(check_term("X / 2", expected), "Should parse divide operator")
+    return
+}
+
+let test_parse_comparison_less: fn() -> void = fn() -> void {
+    let expected: Term = Compound("<", Cons(Var("X"), Cons(Num(10), Nil)))
+    assert(check_term("X < 10", expected), "Should parse less than operator")
+    return
+}
+
+let test_parse_comparison_greater: fn() -> void = fn() -> void {
+    let expected: Term = Compound(">", Cons(Var("X"), Cons(Num(0), Nil)))
+    assert(check_term("X > 0", expected), "Should parse greater than operator")
+    return
+}
+
+let test_parse_is_operator: fn() -> void = fn() -> void {
+    // Note: 'is' is tokenized as an atom, so this tests is(X, 1+2)
+    let right: Term = Compound("+", Cons(Num(1), Cons(Num(2), Nil)))
+    let expected: Term = Compound("is", Cons(Var("X"), Cons(right, Nil)))
+    assert(check_term("is(X, 1 + 2)", expected), "Should parse is as compound")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Parenthesized Expressions
+// -----------------------------------------------------------------------------
+
+let test_parse_parenthesized_term: fn() -> void = fn() -> void {
+    assert(check_term("(foo)", Atom("foo")), "Should parse parenthesized atom")
+    return
+}
+
+let test_parse_parenthesized_compound: fn() -> void = fn() -> void {
+    let expected: Term = Compound("foo", Cons(Var("X"), Nil))
+    assert(check_term("(foo(X))", expected), "Should parse parenthesized compound")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Cut
+// -----------------------------------------------------------------------------
+
+let test_parse_cut: fn() -> void = fn() -> void {
+    assert(check_term("!", Atom("!")), "Should parse cut as atom")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Clauses - Facts
+// -----------------------------------------------------------------------------
+
+let test_parse_simple_fact: fn() -> void = fn() -> void {
+    let head: Term = Atom("foo")
+    assert(check_clause("foo.", head, Nil), "Should parse simple fact")
+    return
+}
+
+let test_parse_compound_fact: fn() -> void = fn() -> void {
+    let head: Term = Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil)))
+    assert(check_clause("parent(tom, bob).", head, Nil), "Should parse compound fact")
+    return
+}
+
+let test_parse_fact_with_variables: fn() -> void = fn() -> void {
+    let head: Term = Compound("same", Cons(Var("X"), Cons(Var("X"), Nil)))
+    assert(check_clause("same(X, X).", head, Nil), "Should parse fact with variables")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Clauses - Rules
+// -----------------------------------------------------------------------------
+
+let test_parse_simple_rule: fn() -> void = fn() -> void {
+    let head: Term = Compound("foo", Cons(Var("X"), Nil))
+    let body: List[Term] = Cons(Compound("bar", Cons(Var("X"), Nil)), Nil)
+    assert(check_clause("foo(X) :- bar(X).", head, body), "Should parse simple rule")
+    return
+}
+
+let test_parse_rule_with_two_goals: fn() -> void = fn() -> void {
+    let head: Term = Compound("grandparent", Cons(Var("X"), Cons(Var("Z"), Nil)))
+    let goal1: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let goal2: Term = Compound("parent", Cons(Var("Y"), Cons(Var("Z"), Nil)))
+    let body: List[Term] = Cons(goal1, Cons(goal2, Nil))
+    assert(check_clause("grandparent(X, Z) :- parent(X, Y), parent(Y, Z).", head, body),
+           "Should parse rule with two goals")
+    return
+}
+
+let test_parse_rule_with_cut: fn() -> void = fn() -> void {
+    let head: Term = Compound("max", Cons(Var("X"), Cons(Var("Y"), Cons(Var("X"), Nil))))
+    let goal1: Term = Compound(">=", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let goal2: Term = Atom("!")
+    let body: List[Term] = Cons(goal1, Cons(goal2, Nil))
+    assert(check_clause("max(X, Y, X) :- X >= Y, !.", head, body), "Should parse rule with cut")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Queries
+// -----------------------------------------------------------------------------
+
+let test_parse_simple_query: fn() -> void = fn() -> void {
+    let expected: List[Term] = Cons(Compound("foo", Cons(Var("X"), Nil)), Nil)
+    assert(check_query("?- foo(X).", expected), "Should parse simple query")
+    return
+}
+
+let test_parse_query_without_prefix: fn() -> void = fn() -> void {
+    let expected: List[Term] = Cons(Compound("foo", Cons(Var("X"), Nil)), Nil)
+    assert(check_query("foo(X)", expected), "Should parse query without ?- prefix")
+    return
+}
+
+let test_parse_query_multiple_goals: fn() -> void = fn() -> void {
+    let goal1: Term = Compound("parent", Cons(Var("X"), Cons(Atom("bob"), Nil)))
+    let goal2: Term = Compound("parent", Cons(Var("X"), Cons(Atom("alice"), Nil)))
+    let expected: List[Term] = Cons(goal1, Cons(goal2, Nil))
+    assert(check_query("?- parent(X, bob), parent(X, alice).", expected),
+           "Should parse query with multiple goals")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Programs
+// -----------------------------------------------------------------------------
+
+let test_parse_empty_program: fn() -> void = fn() -> void {
+    assert(check_program_count("", 0), "Should parse empty program")
+    return
+}
+
+let test_parse_single_clause_program: fn() -> void = fn() -> void {
+    assert(check_program_count("foo.", 1), "Should parse single clause program")
+    return
+}
+
+let test_parse_multi_clause_program: fn() -> void = fn() -> void {
+    let input: string = "parent(tom, bob). parent(tom, alice). parent(bob, carol)."
+    assert(check_program_count(input, 3), "Should parse multi clause program")
+    return
+}
+
+let test_parse_program_with_rules: fn() -> void = fn() -> void {
+    let input: string = "parent(tom, bob). grandparent(X, Z) :- parent(X, Y), parent(Y, Z)."
+    assert(check_program_count(input, 2), "Should parse program with facts and rules")
+    return
+}
+
+let test_parse_program_with_comments: fn() -> void = fn() -> void {
+    let input: string = "% Family database\nparent(tom, bob).\n% Another fact\nparent(tom, alice)."
+    assert(check_program_count(input, 2), "Should parse program with comments")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Error Cases
+// -----------------------------------------------------------------------------
+
+let test_error_missing_closing_paren: fn() -> void = fn() -> void {
+    assert(check_term_error("foo(X"), "Should error on missing closing paren")
+    return
+}
+
+let test_error_missing_closing_bracket: fn() -> void = fn() -> void {
+    assert(check_term_error("[1, 2"), "Should error on missing closing bracket")
+    return
+}
+
+let test_error_unexpected_token: fn() -> void = fn() -> void {
+    assert(check_clause_error("foo :- ."), "Should error on unexpected token in body")
+    return
+}
+
+let test_error_missing_dot: fn() -> void = fn() -> void {
+    assert(check_clause_error("foo(X)"), "Should error on missing dot")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: Edge Cases
+// -----------------------------------------------------------------------------
+
+let test_parse_deeply_nested_list: fn() -> void = fn() -> void {
+    // [[[1]]]
+    let l1: Term = cons_term(Num(1), Atom("[]"))
+    let l2: Term = cons_term(l1, Atom("[]"))
+    let expected: Term = cons_term(l2, Atom("[]"))
+    assert(check_term("[[[1]]]", expected), "Should parse deeply nested list")
+    return
+}
+
+let test_parse_mixed_compound_and_list: fn() -> void = fn() -> void {
+    // foo([1, 2], bar(X))
+    let list_arg: Term = cons_term(Num(1), cons_term(Num(2), Atom("[]")))
+    let compound_arg: Term = Compound("bar", Cons(Var("X"), Nil))
+    let expected: Term = Compound("foo", Cons(list_arg, Cons(compound_arg, Nil)))
+    assert(check_term("foo([1, 2], bar(X))", expected), "Should parse mixed compound and list")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Helper: Create cons cell
+// -----------------------------------------------------------------------------
+
+let cons_term: fn(Term, Term) -> Term = fn(head: Term, tail: Term) -> Term {
+    return Compound(".", Cons(head, Cons(tail, Nil)))
+}
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running parser tests...")
+
+    // Atom tests
+    test_parse_simple_atom()
+    test_parse_atom_with_underscore()
+    test_parse_atom_with_digits()
+
+    // Variable tests
+    test_parse_simple_variable()
+    test_parse_variable_with_lowercase()
+    test_parse_underscore_variable()
+    test_parse_named_underscore_variable()
+
+    // Number tests
+    test_parse_zero()
+    test_parse_positive_number()
+    test_parse_negative_number()
+    test_parse_large_number()
+
+    // Compound term tests
+    test_parse_compound_one_arg()
+    test_parse_compound_two_args()
+    test_parse_compound_three_args()
+    test_parse_nested_compound()
+    test_parse_deeply_nested()
+
+    // List tests
+    test_parse_empty_list()
+    test_parse_single_element_list()
+    test_parse_multi_element_list()
+    test_parse_list_with_atoms()
+    test_parse_list_with_variables()
+    test_parse_list_with_tail()
+    test_parse_list_multiple_elements_with_tail()
+    test_parse_nested_list()
+
+    // Operator tests
+    test_parse_equals_op()
+    test_parse_plus_op()
+    test_parse_minus_op()
+    test_parse_multiply_op()
+    test_parse_divide_op()
+    test_parse_comparison_less()
+    test_parse_comparison_greater()
+    test_parse_is_operator()
+
+    // Parenthesized expression tests
+    test_parse_parenthesized_term()
+    test_parse_parenthesized_compound()
+
+    // Cut test
+    test_parse_cut()
+
+    // Clause tests - facts
+    test_parse_simple_fact()
+    test_parse_compound_fact()
+    test_parse_fact_with_variables()
+
+    // Clause tests - rules
+    test_parse_simple_rule()
+    test_parse_rule_with_two_goals()
+    test_parse_rule_with_cut()
+
+    // Query tests
+    test_parse_simple_query()
+    test_parse_query_without_prefix()
+    test_parse_query_multiple_goals()
+
+    // Program tests
+    test_parse_empty_program()
+    test_parse_single_clause_program()
+    test_parse_multi_clause_program()
+    test_parse_program_with_rules()
+    test_parse_program_with_comments()
+
+    // Error tests
+    test_error_missing_closing_paren()
+    test_error_missing_closing_bracket()
+    test_error_unexpected_token()
+    test_error_missing_dot()
+
+    // Edge case tests
+    test_parse_deeply_nested_list()
+    test_parse_mixed_compound_and_list()
+
+    std.io.println("All parser tests passed!")
+    return
+}

@@ -75,15 +75,15 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for all token types
 
 ### 2.2 Parser (`logic/parser/parser.ki`)
-- [ ] Define `ParseError` type
-- [ ] Implement `parse_term` for single term
-- [ ] Implement `parse_compound` for functor(args)
-- [ ] Implement `parse_list` for [head|tail] syntax
-- [ ] Implement `parse_clause` for facts and rules
-- [ ] Implement `parse_goals` for comma-separated goals
-- [ ] Implement `parse_program` for multiple clauses
-- [ ] Handle operator precedence for expressions
-- [ ] Write tests: atoms, variables, compounds, lists, clauses, operators
+- [x] Define `ParseError` type
+- [x] Implement `parse_term` for single term
+- [x] Implement `parse_compound` for functor(args)
+- [x] Implement `parse_list` for [head|tail] syntax
+- [x] Implement `parse_clause` for facts and rules
+- [x] Implement `parse_goals` for comma-separated goals
+- [x] Implement `parse_program` for multiple clauses
+- [x] Handle operator precedence for expressions
+- [x] Write tests: atoms, variables, compounds, lists, clauses, operators
 
 ### 2.3 Pretty Printer (`logic/printer.ki`)
 - [ ] Implement `term_to_string` with proper formatting

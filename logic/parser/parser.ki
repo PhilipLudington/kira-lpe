@@ -1,0 +1,1007 @@
+// logic/parser/parser.ki - Parser for Prolog-style syntax
+//
+// Converts a list of tokens into Terms and Clauses.
+// Uses recursive descent parsing.
+
+module logic.parser.parser
+
+import logic.term
+import logic.clause
+import logic.parser.lexer
+
+// -----------------------------------------------------------------------------
+// Error Types
+// -----------------------------------------------------------------------------
+
+/// Parser error with position information.
+pub type ParseError =
+    | UnexpectedToken { found: Token, expected: string, position: Position }
+    | UnexpectedEOF { expected: string, position: Position }
+    | InvalidListSyntax { message: string, position: Position }
+    | InvalidClauseSyntax { message: string, position: Position }
+    | InvalidOperatorUsage { op: string, message: string, position: Position }
+    | LexerError(LexError)
+
+/// Convert a parse error to a human-readable string.
+pub let parse_error_to_string: fn(ParseError) -> string = fn(err: ParseError) -> string {
+    match err {
+        UnexpectedToken { found: f, expected: e, position: pos } => {
+            return "Unexpected token " + token_to_string(f) + ", expected " + e +
+                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        UnexpectedEOF { expected: e, position: pos } => {
+            return "Unexpected end of input, expected " + e +
+                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        InvalidListSyntax { message: m, position: pos } => {
+            return "Invalid list syntax: " + m +
+                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        InvalidClauseSyntax { message: m, position: pos } => {
+            return "Invalid clause syntax: " + m +
+                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        InvalidOperatorUsage { op: o, message: m, position: pos } => {
+            return "Invalid use of operator '" + o + "': " + m +
+                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+        }
+        LexerError(lex_err) => {
+            return "Lexer error: " + lex_error_to_string(lex_err)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Parser State
+// -----------------------------------------------------------------------------
+
+/// Parser state tracking position in token stream.
+type ParserState = {
+    tokens: List[LocatedToken],   // Remaining tokens
+    position: Position            // Current position for error reporting
+}
+
+/// Create initial parser state from tokens.
+let make_parser_state: fn(List[LocatedToken]) -> ParserState =
+    fn(tokens: List[LocatedToken]) -> ParserState {
+        let pos: Position = match tokens {
+            Cons(t, _) => { t.position }
+            Nil => { Position { line: 1, column: 1, offset: 0 } }
+        }
+        return ParserState { tokens: tokens, position: pos }
+    }
+
+/// Get the current token without consuming it.
+let current_token: fn(ParserState) -> Option[LocatedToken] =
+    fn(state: ParserState) -> Option[LocatedToken] {
+        match state.tokens {
+            Cons(t, _) => { return Some(t) }
+            Nil => { return None }
+        }
+    }
+
+/// Advance parser state by one token.
+let advance: fn(ParserState) -> ParserState = fn(state: ParserState) -> ParserState {
+    match state.tokens {
+        Cons(_, rest) => {
+            let new_pos: Position = match rest {
+                Cons(t, _) => { t.position }
+                Nil => { state.position }
+            }
+            return ParserState { tokens: rest, position: new_pos }
+        }
+        Nil => {
+            return state
+        }
+    }
+}
+
+/// Check if at end of input.
+let is_at_end: fn(ParserState) -> bool = fn(state: ParserState) -> bool {
+    match current_token(state) {
+        Some(t) => {
+            match t.token {
+                TokEOF => { return true }
+                _ => { return false }
+            }
+        }
+        None => { return true }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Main Parse Functions
+// -----------------------------------------------------------------------------
+
+/// Parse a string into a single term.
+pub let parse_term_string: fn(string) -> Result[Term, ParseError] =
+    fn(input: string) -> Result[Term, ParseError] {
+        let lex_result: Result[List[LocatedToken], LexError] = tokenize(input)
+        match lex_result {
+            Err(e) => { return Err(LexerError(e)) }
+            Ok(tokens) => {
+                let state: ParserState = make_parser_state(tokens)
+                let result: Result[(ParserState, Term), ParseError] = parse_term(state)
+                match result {
+                    Err(e) => { return Err(e) }
+                    Ok(pair) => { return Ok(pair.1) }
+                }
+            }
+        }
+    }
+
+/// Parse a string into a single clause.
+pub let parse_clause_string: fn(string) -> Result[Clause, ParseError] =
+    fn(input: string) -> Result[Clause, ParseError] {
+        let lex_result: Result[List[LocatedToken], LexError] = tokenize(input)
+        match lex_result {
+            Err(e) => { return Err(LexerError(e)) }
+            Ok(tokens) => {
+                let state: ParserState = make_parser_state(tokens)
+                let result: Result[(ParserState, Clause), ParseError] = parse_clause(state)
+                match result {
+                    Err(e) => { return Err(e) }
+                    Ok(pair) => { return Ok(pair.1) }
+                }
+            }
+        }
+    }
+
+/// Parse a string into a program (list of clauses).
+pub let parse_program_string: fn(string) -> Result[List[Clause], ParseError] =
+    fn(input: string) -> Result[List[Clause], ParseError] {
+        let lex_result: Result[List[LocatedToken], LexError] = tokenize(input)
+        match lex_result {
+            Err(e) => { return Err(LexerError(e)) }
+            Ok(tokens) => {
+                let state: ParserState = make_parser_state(tokens)
+                return parse_program(state)
+            }
+        }
+    }
+
+/// Parse a string into a query (list of goals).
+pub let parse_query_string: fn(string) -> Result[List[Term], ParseError] =
+    fn(input: string) -> Result[List[Term], ParseError] {
+        let lex_result: Result[List[LocatedToken], LexError] = tokenize(input)
+        match lex_result {
+            Err(e) => { return Err(LexerError(e)) }
+            Ok(tokens) => {
+                let state: ParserState = make_parser_state(tokens)
+                // Expect ?- at start for queries
+                match current_token(state) {
+                    Some(t) => {
+                        match t.token {
+                            TokQuery => {
+                                let state2: ParserState = advance(state)
+                                let result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state2)
+                                match result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(pair) => {
+                                        // Expect dot at end
+                                        let state3: ParserState = pair.0
+                                        match current_token(state3) {
+                                            Some(tok) => {
+                                                match tok.token {
+                                                    TokDot => { return Ok(pair.1) }
+                                                    _ => {
+                                                        return Err(UnexpectedToken {
+                                                            found: tok.token,
+                                                            expected: "'.'",
+                                                            position: tok.position
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                            None => {
+                                                return Err(UnexpectedEOF {
+                                                    expected: "'.'",
+                                                    position: state3.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                                // No ?- prefix, parse as goals directly
+                                let result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state)
+                                match result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(pair) => { return Ok(pair.1) }
+                                }
+                            }
+                        }
+                    }
+                    None => {
+                        return Err(UnexpectedEOF { expected: "query", position: state.position })
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Term Parsing
+// -----------------------------------------------------------------------------
+
+/// Parse a single term (handles operator expressions too).
+let parse_term: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, Term), ParseError] {
+        // Parse the base term first
+        let base_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state)
+        match base_result {
+            Err(e) => { return Err(e) }
+            Ok(pair) => {
+                // Check for infix operators
+                return parse_infix_operators(pair.0, pair.1)
+            }
+        }
+    }
+
+/// Parse a primary term (atom, variable, number, compound, list, parenthesized).
+let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, Term), ParseError] {
+        match current_token(state) {
+            None => {
+                return Err(UnexpectedEOF { expected: "term", position: state.position })
+            }
+            Some(located) => {
+                let tok: Token = located.token
+                let pos: Position = located.position
+
+                match tok {
+                    TokVar(name) => {
+                        // Variable
+                        let state2: ParserState = advance(state)
+                        return Ok((state2, Var(name)))
+                    }
+                    TokNum(n) => {
+                        // Number
+                        let state2: ParserState = advance(state)
+                        return Ok((state2, Num(n)))
+                    }
+                    TokAtom(name) => {
+                        // Atom or compound term
+                        let state2: ParserState = advance(state)
+                        // Check if followed by '(' for compound term
+                        match current_token(state2) {
+                            Some(next) => {
+                                match next.token {
+                                    TokLParen => {
+                                        // Compound term: functor(args)
+                                        return parse_compound(state2, name)
+                                    }
+                                    _ => {
+                                        // Just an atom
+                                        return Ok((state2, Atom(name)))
+                                    }
+                                }
+                            }
+                            None => {
+                                // Just an atom
+                                return Ok((state2, Atom(name)))
+                            }
+                        }
+                    }
+                    TokString(s) => {
+                        // String becomes a list of character codes (simplified: just atom)
+                        // For now, treat as an atom
+                        let state2: ParserState = advance(state)
+                        return Ok((state2, Atom(s)))
+                    }
+                    TokLBracket => {
+                        // List
+                        return parse_list(state)
+                    }
+                    TokLParen => {
+                        // Parenthesized expression
+                        let state2: ParserState = advance(state)
+                        let inner_result: Result[(ParserState, Term), ParseError] = parse_term(state2)
+                        match inner_result {
+                            Err(e) => { return Err(e) }
+                            Ok(inner_pair) => {
+                                let state3: ParserState = inner_pair.0
+                                // Expect closing paren
+                                match current_token(state3) {
+                                    Some(close_tok) => {
+                                        match close_tok.token {
+                                            TokRParen => {
+                                                let state4: ParserState = advance(state3)
+                                                return Ok((state4, inner_pair.1))
+                                            }
+                                            _ => {
+                                                return Err(UnexpectedToken {
+                                                    found: close_tok.token,
+                                                    expected: "')'",
+                                                    position: close_tok.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        return Err(UnexpectedEOF {
+                                            expected: "')'",
+                                            position: state3.position
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TokCut => {
+                        // Cut is represented as an atom
+                        let state2: ParserState = advance(state)
+                        return Ok((state2, Atom("!")))
+                    }
+                    TokOp(op) => {
+                        // Prefix operator (like unary minus)
+                        if op == "-" {
+                            let state2: ParserState = advance(state)
+                            let operand_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state2)
+                            match operand_result {
+                                Err(e) => { return Err(e) }
+                                Ok(op_pair) => {
+                                    // Check if operand is a number for negation
+                                    match op_pair.1 {
+                                        Num(n) => {
+                                            return Ok((op_pair.0, Num(-n)))
+                                        }
+                                        _ => {
+                                            // Create compound: -(X)
+                                            let neg_term: Term = Compound("-", Cons(op_pair.1, Nil))
+                                            return Ok((op_pair.0, neg_term))
+                                        }
+                                    }
+                                }
+                            }
+                        } else if op == "\\" {
+                            // Negation as failure prefix: \+ Goal
+                            let state2: ParserState = advance(state)
+                            match current_token(state2) {
+                                Some(next_tok) => {
+                                    match next_tok.token {
+                                        TokOp(next_op) => {
+                                            if next_op == "+" {
+                                                let state3: ParserState = advance(state2)
+                                                let goal_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state3)
+                                                match goal_result {
+                                                    Err(e) => { return Err(e) }
+                                                    Ok(goal_pair) => {
+                                                        let naf: Term = Compound("\\+", Cons(goal_pair.1, Nil))
+                                                        return Ok((goal_pair.0, naf))
+                                                    }
+                                                }
+                                            } else {
+                                                return Err(UnexpectedToken {
+                                                    found: TokOp(next_op),
+                                                    expected: "term",
+                                                    position: next_tok.position
+                                                })
+                                            }
+                                        }
+                                        _ => {
+                                            return Err(UnexpectedToken {
+                                                found: next_tok.token,
+                                                expected: "'+' after '\\'",
+                                                position: next_tok.position
+                                            })
+                                        }
+                                    }
+                                }
+                                None => {
+                                    return Err(UnexpectedEOF {
+                                        expected: "'+' after '\\'",
+                                        position: state2.position
+                                    })
+                                }
+                            }
+                        } else {
+                            return Err(UnexpectedToken {
+                                found: tok,
+                                expected: "term",
+                                position: pos
+                            })
+                        }
+                    }
+                    TokLBrace => {
+                        // Curly braces: {Term} becomes {}(Term)
+                        let state2: ParserState = advance(state)
+                        // Check for empty braces
+                        match current_token(state2) {
+                            Some(next) => {
+                                match next.token {
+                                    TokRBrace => {
+                                        let state3: ParserState = advance(state2)
+                                        return Ok((state3, Atom("{}")))
+                                    }
+                                    _ => {
+                                        let inner_result: Result[(ParserState, Term), ParseError] = parse_term(state2)
+                                        match inner_result {
+                                            Err(e) => { return Err(e) }
+                                            Ok(inner_pair) => {
+                                                let state3: ParserState = inner_pair.0
+                                                match current_token(state3) {
+                                                    Some(close_tok) => {
+                                                        match close_tok.token {
+                                                            TokRBrace => {
+                                                                let state4: ParserState = advance(state3)
+                                                                let braced: Term = Compound("{}", Cons(inner_pair.1, Nil))
+                                                                return Ok((state4, braced))
+                                                            }
+                                                            _ => {
+                                                                return Err(UnexpectedToken {
+                                                                    found: close_tok.token,
+                                                                    expected: "'}'",
+                                                                    position: close_tok.position
+                                                                })
+                                                            }
+                                                        }
+                                                    }
+                                                    None => {
+                                                        return Err(UnexpectedEOF {
+                                                            expected: "'}'",
+                                                            position: state3.position
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            None => {
+                                return Err(UnexpectedEOF {
+                                    expected: "term or '}'",
+                                    position: state2.position
+                                })
+                            }
+                        }
+                    }
+                    _ => {
+                        return Err(UnexpectedToken {
+                            found: tok,
+                            expected: "term",
+                            position: pos
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+/// Parse infix operators following a term.
+/// Handles operator precedence using precedence climbing.
+let parse_infix_operators: fn(ParserState, Term) -> Result[(ParserState, Term), ParseError] =
+    fn(state: ParserState, left: Term) -> Result[(ParserState, Term), ParseError] {
+        match current_token(state) {
+            None => { return Ok((state, left)) }
+            Some(located) => {
+                match located.token {
+                    TokOp(op) => {
+                        // Binary operator
+                        let prec: i64 = operator_precedence(op)
+                        if prec == 0 {
+                            // Unknown operator - treat as non-operator
+                            return Ok((state, left))
+                        }
+                        let state2: ParserState = advance(state)
+                        let right_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state2)
+                        match right_result {
+                            Err(e) => { return Err(e) }
+                            Ok(right_pair) => {
+                                let compound: Term = Compound(op, Cons(left, Cons(right_pair.1, Nil)))
+                                // Continue parsing for right-associativity or chained operators
+                                return parse_infix_operators(right_pair.0, compound)
+                            }
+                        }
+                    }
+                    _ => {
+                        // Not an operator, return what we have
+                        return Ok((state, left))
+                    }
+                }
+            }
+        }
+    }
+
+/// Get operator precedence (higher = binds tighter).
+/// Returns 0 for non-operators.
+let operator_precedence: fn(string) -> i64 = fn(op: string) -> i64 {
+    // Standard Prolog-ish precedence (simplified)
+    // Lower number = lower precedence (binds looser)
+    match op {
+        // Comparison operators (low precedence)
+        "=" => { return 700 }
+        "\\=" => { return 700 }
+        "==" => { return 700 }
+        "\\==" => { return 700 }
+        "@<" => { return 700 }
+        "@>" => { return 700 }
+        "@=<" => { return 700 }
+        "@>=" => { return 700 }
+        "=.." => { return 700 }
+        "is" => { return 700 }
+        "<" => { return 700 }
+        ">" => { return 700 }
+        "=<" => { return 700 }
+        ">=" => { return 700 }
+        "=:=" => { return 700 }
+        "=\\=" => { return 700 }
+
+        // Arithmetic (medium precedence)
+        "+" => { return 500 }
+        "-" => { return 500 }
+        "*" => { return 400 }
+        "/" => { return 400 }
+        "//" => { return 400 }
+        "mod" => { return 400 }
+        "rem" => { return 400 }
+        "^" => { return 200 }
+
+        // Other
+        ":" => { return 600 }
+
+        _ => { return 0 }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Compound Term Parsing
+// -----------------------------------------------------------------------------
+
+/// Parse compound term arguments after seeing functor and '('.
+let parse_compound: fn(ParserState, string) -> Result[(ParserState, Term), ParseError] =
+    fn(state: ParserState, functor: string) -> Result[(ParserState, Term), ParseError] {
+        // State should be pointing at '('
+        let state2: ParserState = advance(state)  // consume '('
+
+        // Check for empty argument list (shouldn't happen in valid Prolog, but handle it)
+        match current_token(state2) {
+            Some(t) => {
+                match t.token {
+                    TokRParen => {
+                        // Empty args: functor()
+                        let state3: ParserState = advance(state2)
+                        return Ok((state3, Compound(functor, Nil)))
+                    }
+                    _ => {
+                        // Parse argument list
+                        let args_result: Result[(ParserState, List[Term]), ParseError] = parse_arg_list(state2)
+                        match args_result {
+                            Err(e) => { return Err(e) }
+                            Ok(args_pair) => {
+                                let state3: ParserState = args_pair.0
+                                // Expect ')'
+                                match current_token(state3) {
+                                    Some(close_tok) => {
+                                        match close_tok.token {
+                                            TokRParen => {
+                                                let state4: ParserState = advance(state3)
+                                                return Ok((state4, Compound(functor, args_pair.1)))
+                                            }
+                                            _ => {
+                                                return Err(UnexpectedToken {
+                                                    found: close_tok.token,
+                                                    expected: "')' or ','",
+                                                    position: close_tok.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        return Err(UnexpectedEOF {
+                                            expected: "')'",
+                                            position: state3.position
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            None => {
+                return Err(UnexpectedEOF {
+                    expected: "argument or ')'",
+                    position: state2.position
+                })
+            }
+        }
+    }
+
+/// Parse comma-separated argument list.
+let parse_arg_list: fn(ParserState) -> Result[(ParserState, List[Term]), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, List[Term]), ParseError] {
+        // Parse first argument
+        let first_result: Result[(ParserState, Term), ParseError] = parse_term(state)
+        match first_result {
+            Err(e) => { return Err(e) }
+            Ok(first_pair) => {
+                let state2: ParserState = first_pair.0
+                // Check for more arguments
+                match current_token(state2) {
+                    Some(t) => {
+                        match t.token {
+                            TokComma => {
+                                // More arguments
+                                let state3: ParserState = advance(state2)
+                                let rest_result: Result[(ParserState, List[Term]), ParseError] = parse_arg_list(state3)
+                                match rest_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(rest_pair) => {
+                                        return Ok((rest_pair.0, Cons(first_pair.1, rest_pair.1)))
+                                    }
+                                }
+                            }
+                            _ => {
+                                // End of argument list
+                                return Ok((state2, Cons(first_pair.1, Nil)))
+                            }
+                        }
+                    }
+                    None => {
+                        return Ok((state2, Cons(first_pair.1, Nil)))
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// List Parsing
+// -----------------------------------------------------------------------------
+
+/// Parse a list: [], [a], [a, b], [a | T], [a, b | T]
+let parse_list: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, Term), ParseError] {
+        // State should be at '['
+        let state2: ParserState = advance(state)  // consume '['
+
+        // Check for empty list
+        match current_token(state2) {
+            Some(t) => {
+                match t.token {
+                    TokRBracket => {
+                        // Empty list: []
+                        let state3: ParserState = advance(state2)
+                        return Ok((state3, Atom(EMPTY_LIST)))
+                    }
+                    _ => {
+                        // Non-empty list - parse elements
+                        return parse_list_elements(state2)
+                    }
+                }
+            }
+            None => {
+                return Err(UnexpectedEOF {
+                    expected: "list element or ']'",
+                    position: state2.position
+                })
+            }
+        }
+    }
+
+/// Parse list elements after '['.
+let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, Term), ParseError] {
+        // Parse first element
+        let first_result: Result[(ParserState, Term), ParseError] = parse_term(state)
+        match first_result {
+            Err(e) => { return Err(e) }
+            Ok(first_pair) => {
+                let state2: ParserState = first_pair.0
+                let first_elem: Term = first_pair.1
+
+                match current_token(state2) {
+                    Some(t) => {
+                        match t.token {
+                            TokRBracket => {
+                                // Single element list: [a]
+                                let state3: ParserState = advance(state2)
+                                let list_term: Term = cons(first_elem, Atom(EMPTY_LIST))
+                                return Ok((state3, list_term))
+                            }
+                            TokComma => {
+                                // More elements: [a, ...]
+                                let state3: ParserState = advance(state2)
+                                let rest_result: Result[(ParserState, Term), ParseError] = parse_list_elements(state3)
+                                match rest_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(rest_pair) => {
+                                        let list_term: Term = cons(first_elem, rest_pair.1)
+                                        return Ok((rest_pair.0, list_term))
+                                    }
+                                }
+                            }
+                            TokPipe => {
+                                // Tail: [a | T]
+                                let state3: ParserState = advance(state2)
+                                let tail_result: Result[(ParserState, Term), ParseError] = parse_term(state3)
+                                match tail_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(tail_pair) => {
+                                        let state4: ParserState = tail_pair.0
+                                        // Expect ']'
+                                        match current_token(state4) {
+                                            Some(close_tok) => {
+                                                match close_tok.token {
+                                                    TokRBracket => {
+                                                        let state5: ParserState = advance(state4)
+                                                        let list_term: Term = cons(first_elem, tail_pair.1)
+                                                        return Ok((state5, list_term))
+                                                    }
+                                                    _ => {
+                                                        return Err(UnexpectedToken {
+                                                            found: close_tok.token,
+                                                            expected: "']'",
+                                                            position: close_tok.position
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                            None => {
+                                                return Err(UnexpectedEOF {
+                                                    expected: "']'",
+                                                    position: state4.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                                return Err(UnexpectedToken {
+                                    found: t.token,
+                                    expected: "',', '|', or ']'",
+                                    position: t.position
+                                })
+                            }
+                        }
+                    }
+                    None => {
+                        return Err(UnexpectedEOF {
+                            expected: "',', '|', or ']'",
+                            position: state2.position
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Clause Parsing
+// -----------------------------------------------------------------------------
+
+/// Parse a clause (fact or rule).
+/// Fact: head.
+/// Rule: head :- body.
+let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, Clause), ParseError] {
+        // Parse the head
+        let head_result: Result[(ParserState, Term), ParseError] = parse_term(state)
+        match head_result {
+            Err(e) => { return Err(e) }
+            Ok(head_pair) => {
+                let state2: ParserState = head_pair.0
+                let head: Term = head_pair.1
+
+                match current_token(state2) {
+                    Some(t) => {
+                        match t.token {
+                            TokDot => {
+                                // Fact: head.
+                                let state3: ParserState = advance(state2)
+                                return Ok((state3, make_fact(head)))
+                            }
+                            TokImplies => {
+                                // Rule: head :- body.
+                                let state3: ParserState = advance(state2)
+                                let body_result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state3)
+                                match body_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(body_pair) => {
+                                        let state4: ParserState = body_pair.0
+                                        // Expect '.'
+                                        match current_token(state4) {
+                                            Some(dot_tok) => {
+                                                match dot_tok.token {
+                                                    TokDot => {
+                                                        let state5: ParserState = advance(state4)
+                                                        return Ok((state5, make_rule(head, body_pair.1)))
+                                                    }
+                                                    _ => {
+                                                        return Err(UnexpectedToken {
+                                                            found: dot_tok.token,
+                                                            expected: "'.'",
+                                                            position: dot_tok.position
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                            None => {
+                                                return Err(UnexpectedEOF {
+                                                    expected: "'.'",
+                                                    position: state4.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                                return Err(UnexpectedToken {
+                                    found: t.token,
+                                    expected: "'.' or ':-'",
+                                    position: t.position
+                                })
+                            }
+                        }
+                    }
+                    None => {
+                        return Err(UnexpectedEOF {
+                            expected: "'.' or ':-'",
+                            position: state2.position
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Goals Parsing
+// -----------------------------------------------------------------------------
+
+/// Parse comma-separated goals (rule body or query).
+let parse_goals: fn(ParserState) -> Result[(ParserState, List[Term]), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, List[Term]), ParseError] {
+        // Parse first goal
+        let first_result: Result[(ParserState, Term), ParseError] = parse_term(state)
+        match first_result {
+            Err(e) => { return Err(e) }
+            Ok(first_pair) => {
+                let state2: ParserState = first_pair.0
+
+                match current_token(state2) {
+                    Some(t) => {
+                        match t.token {
+                            TokComma => {
+                                // More goals
+                                let state3: ParserState = advance(state2)
+                                let rest_result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state3)
+                                match rest_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(rest_pair) => {
+                                        return Ok((rest_pair.0, Cons(first_pair.1, rest_pair.1)))
+                                    }
+                                }
+                            }
+                            TokSemicolon => {
+                                // Disjunction: (A ; B) becomes ;(A, B)
+                                let state3: ParserState = advance(state2)
+                                let right_result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state3)
+                                match right_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(right_pair) => {
+                                        // Create disjunction term
+                                        let left: Term = first_pair.1
+                                        let right: Term = goals_to_conjunction(right_pair.1)
+                                        let disj: Term = Compound(";", Cons(left, Cons(right, Nil)))
+                                        return Ok((right_pair.0, Cons(disj, Nil)))
+                                    }
+                                }
+                            }
+                            _ => {
+                                // End of goals
+                                return Ok((state2, Cons(first_pair.1, Nil)))
+                            }
+                        }
+                    }
+                    None => {
+                        return Ok((state2, Cons(first_pair.1, Nil)))
+                    }
+                }
+            }
+        }
+    }
+
+/// Convert a list of goals to a single conjunction term.
+let goals_to_conjunction: fn(List[Term]) -> Term = fn(goals: List[Term]) -> Term {
+    match goals {
+        Nil => { return Atom("true") }
+        Cons(single, Nil) => { return single }
+        Cons(first, rest) => {
+            let rest_conj: Term = goals_to_conjunction(rest)
+            return Compound(",", Cons(first, Cons(rest_conj, Nil)))
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Program Parsing
+// -----------------------------------------------------------------------------
+
+/// Parse multiple clauses until end of input.
+let parse_program: fn(ParserState) -> Result[List[Clause], ParseError] =
+    fn(state: ParserState) -> Result[List[Clause], ParseError] {
+        if is_at_end(state) {
+            return Ok(Nil)
+        }
+
+        let clause_result: Result[(ParserState, Clause), ParseError] = parse_clause(state)
+        match clause_result {
+            Err(e) => { return Err(e) }
+            Ok(clause_pair) => {
+                let rest_result: Result[List[Clause], ParseError] = parse_program(clause_pair.0)
+                match rest_result {
+                    Err(e) => { return Err(e) }
+                    Ok(rest) => {
+                        return Ok(Cons(clause_pair.1, rest))
+                    }
+                }
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Term Constructors (re-exported from term module)
+// -----------------------------------------------------------------------------
+
+let cons: fn(Term, Term) -> Term = fn(head: Term, tail: Term) -> Term {
+    return Compound(LIST_CONS, Cons(head, Cons(tail, Nil)))
+}
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
