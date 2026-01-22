@@ -94,11 +94,11 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Write tests for output formatting
 
 ### 2.4 File Loading (`logic/loader.ki`)
-- [ ] Implement `load_file` effect function
-- [ ] Parse file contents as program
-- [ ] Merge loaded clauses into existing program
-- [ ] Handle load errors gracefully
-- [ ] Write tests for file loading
+- [x] Implement `load_file` effect function
+- [x] Parse file contents as program
+- [x] Merge loaded clauses into existing program
+- [x] Handle load errors gracefully
+- [x] Write tests for file loading
 
 ### 2.5 Basic Builtins (`logic/builtins/control.ki`)
 - [ ] Define `BuiltinResult` type

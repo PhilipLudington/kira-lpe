@@ -1,0 +1,470 @@
+// tests/test_loader.ki - Tests for File Loader
+//
+// Tests cover: load errors, file parsing, program merging,
+// path normalization, and consult operations.
+
+module tests.test_loader
+
+import logic.term
+import logic.clause
+import logic.program
+import logic.loader
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Count clauses in a program.
+let count_clauses: fn(Program) -> i64 = fn(prog: Program) -> i64 {
+    return list_length(prog.clauses)
+}
+
+/// Get length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Check if a program has a clause with given predicate name and arity.
+let has_predicate: fn(Program, string, i64) -> bool =
+    fn(prog: Program, name: string, arity: i64) -> bool {
+        var clauses: List[Clause] = prog.clauses
+        loop {
+            match clauses {
+                Nil => { return false }
+                Cons(clause, rest) => {
+                    match clause_predicate_info(clause) {
+                        Some((n, a)) => {
+                            if n == name and a == arity {
+                                return true
+                            }
+                        }
+                        None => { }
+                    }
+                    clauses = rest
+                }
+            }
+        }
+    }
+
+/// Extract predicate name and arity from a clause head.
+let clause_predicate_info: fn(Clause) -> Option[(string, i64)] =
+    fn(clause: Clause) -> Option[(string, i64)] {
+        match clause.head {
+            Atom(name) => {
+                return Some((name, 0))
+            }
+            Compound(name, args) => {
+                return Some((name, list_length(args)))
+            }
+            _ => {
+                return None
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Test: LoadError Conversion
+// -----------------------------------------------------------------------------
+
+let test_load_error_file_not_found: fn() -> void = fn() -> void {
+    let err: LoadError = FileNotFound("/path/to/missing.pl")
+    let msg: string = load_error_to_string(err)
+    assert(contains_substring(msg, "not found"), "Should mention 'not found'")
+    assert(contains_substring(msg, "/path/to/missing.pl"), "Should mention path")
+    return
+}
+
+let test_load_error_io_error: fn() -> void = fn() -> void {
+    let err: LoadError = IoError { path: "/some/file.pl", message: "permission denied" }
+    let msg: string = load_error_to_string(err)
+    assert(contains_substring(msg, "/some/file.pl"), "Should mention path")
+    assert(contains_substring(msg, "permission denied"), "Should mention error message")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: merge_programs (Pure)
+// -----------------------------------------------------------------------------
+
+let test_merge_empty_programs: fn() -> void = fn() -> void {
+    let p1: Program = empty_program()
+    let p2: Program = empty_program()
+    let merged: Program = merge_programs(p1, p2)
+    assert(count_clauses(merged) == 0, "Merging empty programs should be empty")
+    return
+}
+
+let test_merge_with_empty_first: fn() -> void = fn() -> void {
+    let p1: Program = empty_program()
+    let p2: Program = make_program(Cons(
+        make_fact(Atom("foo")),
+        Nil
+    ))
+    let merged: Program = merge_programs(p1, p2)
+    assert(count_clauses(merged) == 1, "Should have 1 clause")
+    return
+}
+
+let test_merge_with_empty_second: fn() -> void = fn() -> void {
+    let p1: Program = make_program(Cons(
+        make_fact(Atom("bar")),
+        Nil
+    ))
+    let p2: Program = empty_program()
+    let merged: Program = merge_programs(p1, p2)
+    assert(count_clauses(merged) == 1, "Should have 1 clause")
+    return
+}
+
+let test_merge_two_programs: fn() -> void = fn() -> void {
+    let p1: Program = make_program(Cons(
+        make_fact(Atom("a")),
+        Cons(make_fact(Atom("b")), Nil)
+    ))
+    let p2: Program = make_program(Cons(
+        make_fact(Atom("c")),
+        Cons(make_fact(Atom("d")), Cons(make_fact(Atom("e")), Nil))
+    ))
+    let merged: Program = merge_programs(p1, p2)
+    assert(count_clauses(merged) == 5, "Should have 5 clauses total")
+    return
+}
+
+let test_merge_preserves_order: fn() -> void = fn() -> void {
+    // Create program with parent(tom, bob)
+    let p1: Program = make_program(Cons(
+        make_fact(Compound("parent", Cons(Atom("tom"), Cons(Atom("bob"), Nil)))),
+        Nil
+    ))
+    // Create program with parent(alice, carol)
+    let p2: Program = make_program(Cons(
+        make_fact(Compound("parent", Cons(Atom("alice"), Cons(Atom("carol"), Nil)))),
+        Nil
+    ))
+    let merged: Program = merge_programs(p1, p2)
+
+    // First clause should be from p1
+    match merged.clauses {
+        Cons(first, _) => {
+            match first.head {
+                Compound(_, Cons(Atom(name), _)) => {
+                    assert(name == "tom", "First clause should be from p1")
+                }
+                _ => {
+                    assert(false, "Expected compound term")
+                }
+            }
+        }
+        Nil => {
+            assert(false, "Merged program should not be empty")
+        }
+    }
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: normalize_path
+// -----------------------------------------------------------------------------
+
+let test_normalize_path_with_pl_extension: fn() -> void = fn() -> void {
+    let result: string = normalize_path("family.pl")
+    assert(result == "family.pl", "Should keep .pl extension")
+    return
+}
+
+let test_normalize_path_with_pro_extension: fn() -> void = fn() -> void {
+    let result: string = normalize_path("lists.pro")
+    assert(result == "lists.pro", "Should keep .pro extension")
+    return
+}
+
+let test_normalize_path_with_ki_extension: fn() -> void = fn() -> void {
+    let result: string = normalize_path("test.ki")
+    assert(result == "test.ki", "Should keep .ki extension")
+    return
+}
+
+let test_normalize_path_no_extension: fn() -> void = fn() -> void {
+    let result: string = normalize_path("family")
+    assert(result == "family.pl", "Should add .pl extension")
+    return
+}
+
+let test_normalize_path_full_path_no_extension: fn() -> void = fn() -> void {
+    let result: string = normalize_path("/home/user/prolog/family")
+    assert(result == "/home/user/prolog/family.pl", "Should add .pl extension to full path")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// Test: filename_from_path
+// -----------------------------------------------------------------------------
+
+let test_filename_simple: fn() -> void = fn() -> void {
+    let result: string = filename_from_path("family.pl")
+    assert(result == "family.pl", "Should return filename as-is")
+    return
+}
+
+let test_filename_unix_path: fn() -> void = fn() -> void {
+    let result: string = filename_from_path("/home/user/prolog/family.pl")
+    assert(result == "family.pl", "Should extract filename from Unix path")
+    return
+}
+
+let test_filename_windows_path: fn() -> void = fn() -> void {
+    let result: string = filename_from_path("C:\\Users\\Prolog\\family.pl")
+    assert(result == "family.pl", "Should extract filename from Windows path")
+    return
+}
+
+let test_filename_nested_path: fn() -> void = fn() -> void {
+    let result: string = filename_from_path("a/b/c/test.pl")
+    assert(result == "test.pl", "Should extract filename from nested path")
+    return
+}
+
+// -----------------------------------------------------------------------------
+// String Helper for Tests
+// -----------------------------------------------------------------------------
+
+/// Check if a string contains a substring.
+let contains_substring: fn(string, string) -> bool = fn(s: string, sub: string) -> bool {
+    let s_len: i64 = string_length(s)
+    let sub_len: i64 = string_length(sub)
+
+    if sub_len > s_len {
+        return false
+    }
+    if sub_len == 0 {
+        return true
+    }
+
+    var i: i64 = 0
+    loop {
+        if i > s_len - sub_len {
+            return false
+        }
+        if substring_matches(s, sub, i) {
+            return true
+        }
+        i = i + 1
+    }
+}
+
+/// Check if substring matches at position.
+let substring_matches: fn(string, string, i64) -> bool = fn(s: string, sub: string, pos: i64) -> bool {
+    let sub_len: i64 = string_length(sub)
+    var i: i64 = 0
+
+    loop {
+        if i >= sub_len {
+            return true
+        }
+        if char_at(s, pos + i) != char_at(sub, i) {
+            return false
+        }
+        i = i + 1
+    }
+}
+
+let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
+    return std.string.length(s)
+}
+
+let char_at: fn(string, i64) -> char = fn(s: string, pos: i64) -> char {
+    return std.string.char_at(s, pos)
+}
+
+// -----------------------------------------------------------------------------
+// Integration Tests (Effect functions - need IO context)
+// -----------------------------------------------------------------------------
+
+// Note: These tests require an IO context to run and should be executed
+// in the context of a main effect function or test harness that supports effects.
+
+/// Test loading a non-existent file returns FileNotFound.
+effect fn test_load_nonexistent_file() -> IO[void] {
+    let result: Result[Program, LoadError] = load_file("/nonexistent/path/missing.pl")
+    match result {
+        Err(FileNotFound(_)) => {
+            // Expected
+            return
+        }
+        Err(_) => {
+            std.io.println("FAIL: Expected FileNotFound error")
+            return
+        }
+        Ok(_) => {
+            std.io.println("FAIL: Expected error, got success")
+            return
+        }
+    }
+}
+
+/// Test loading the family.pl example file.
+effect fn test_load_family_file() -> IO[void] {
+    let result: Result[Program, LoadError] = load_file("examples/family.pl")
+    match result {
+        Ok(prog) => {
+            // Should have 5 facts + 1 grandparent rule + 2 ancestor rules = 8 clauses
+            let clause_count: i64 = count_clauses(prog)
+            if clause_count != 8 {
+                std.io.println("FAIL: Expected 8 clauses, got " + int_to_string(clause_count))
+                return
+            }
+            // Should have parent/2 predicate
+            if not has_predicate(prog, "parent", 2) {
+                std.io.println("FAIL: Missing parent/2 predicate")
+                return
+            }
+            // Should have grandparent/2 predicate
+            if not has_predicate(prog, "grandparent", 2) {
+                std.io.println("FAIL: Missing grandparent/2 predicate")
+                return
+            }
+            // Should have ancestor/2 predicate
+            if not has_predicate(prog, "ancestor", 2) {
+                std.io.println("FAIL: Missing ancestor/2 predicate")
+                return
+            }
+            std.io.println("PASS: load_family_file")
+            return
+        }
+        Err(e) => {
+            std.io.println("FAIL: " + load_error_to_string(e))
+            return
+        }
+    }
+}
+
+/// Test consult merges correctly.
+effect fn test_consult_merges() -> IO[void] {
+    // Start with a program containing one fact
+    let base: Program = make_program(Cons(
+        make_fact(Atom("initial_fact")),
+        Nil
+    ))
+
+    let result: Result[Program, LoadError] = consult("examples/family.pl", base)
+    match result {
+        Ok(prog) => {
+            // Should have 1 (initial) + 8 (family) = 9 clauses
+            let clause_count: i64 = count_clauses(prog)
+            if clause_count != 9 {
+                std.io.println("FAIL: Expected 9 clauses, got " + int_to_string(clause_count))
+                return
+            }
+            std.io.println("PASS: consult_merges")
+            return
+        }
+        Err(e) => {
+            std.io.println("FAIL: " + load_error_to_string(e))
+            return
+        }
+    }
+}
+
+/// Convert integer to string for error messages.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        result = digit_char(digit) + result
+        num = num / 10
+    }
+    if is_negative {
+        result = "-" + result
+    }
+    return result
+}
+
+let digit_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Test Runner
+// -----------------------------------------------------------------------------
+
+/// Run all pure tests (no IO required).
+pub let run_pure_tests: fn() -> void = fn() -> void {
+    test_load_error_file_not_found()
+    test_load_error_io_error()
+    test_merge_empty_programs()
+    test_merge_with_empty_first()
+    test_merge_with_empty_second()
+    test_merge_two_programs()
+    test_merge_preserves_order()
+    test_normalize_path_with_pl_extension()
+    test_normalize_path_with_pro_extension()
+    test_normalize_path_with_ki_extension()
+    test_normalize_path_no_extension()
+    test_normalize_path_full_path_no_extension()
+    test_filename_simple()
+    test_filename_unix_path()
+    test_filename_windows_path()
+    test_filename_nested_path()
+    return
+}
+
+/// Run all effect tests (requires IO context).
+pub effect fn run_effect_tests() -> IO[void] {
+    test_load_nonexistent_file()
+    test_load_family_file()
+    test_consult_merges()
+    return
+}
+
+/// Main entry point for running all tests.
+pub effect fn main() -> IO[void] {
+    std.io.println("Running loader tests...")
+    std.io.println("")
+
+    std.io.println("=== Pure Tests ===")
+    run_pure_tests()
+    std.io.println("Pure tests passed!")
+    std.io.println("")
+
+    std.io.println("=== Effect Tests ===")
+    run_effect_tests()
+    std.io.println("")
+
+    std.io.println("All loader tests completed.")
+    return
+}

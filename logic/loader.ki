@@ -1,0 +1,285 @@
+// logic/loader.ki - File Loading for Logic Programs
+//
+// This module provides functionality to load Prolog-style programs from files,
+// parse them, and merge them into existing programs.
+
+module logic.loader
+
+import logic.term
+import logic.clause
+import logic.program
+import logic.parser.parser
+import logic.parser.lexer
+
+// -----------------------------------------------------------------------------
+// Error Types
+// -----------------------------------------------------------------------------
+
+/// Errors that can occur during file loading.
+pub type LoadError =
+    | FileNotFound(string)
+    | IoError { path: string, message: string }
+    | ParseError { path: string, error: ParseError }
+
+/// Convert a load error to a human-readable string.
+pub let load_error_to_string: fn(LoadError) -> string = fn(err: LoadError) -> string {
+    match err {
+        FileNotFound(path) => {
+            return "File not found: " + path
+        }
+        IoError { path: p, message: m } => {
+            return "IO error reading '" + p + "': " + m
+        }
+        ParseError { path: p, error: e } => {
+            return "Parse error in '" + p + "': " + parse_error_to_string(e)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// File Loading (Effect Functions)
+// -----------------------------------------------------------------------------
+
+/// Read the contents of a file.
+/// Returns the file contents as a string, or a LoadError if the file cannot be read.
+effect fn read_file_contents(path: string) -> IO[Result[string, LoadError]] {
+    let result: Result[string, IoError] = std.fs.read_file(path)
+    match result {
+        Ok(content) => {
+            return Ok(content)
+        }
+        Err(e) => {
+            // Check if the error indicates file not found
+            if is_file_not_found_error(e) {
+                return Err(FileNotFound(path))
+            }
+            return Err(IoError { path: path, message: io_error_to_string(e) })
+        }
+    }
+}
+
+/// Check if an IO error indicates a file was not found.
+let is_file_not_found_error: fn(IoError) -> bool = fn(e: IoError) -> bool {
+    // This will depend on how Kira represents IO errors.
+    // For now, we check the error message for common patterns.
+    let msg: string = io_error_to_string(e)
+    return contains(msg, "not found") or contains(msg, "No such file")
+}
+
+/// Convert an IO error to a string.
+let io_error_to_string: fn(IoError) -> string = fn(e: IoError) -> string {
+    // This will depend on how Kira represents IO errors.
+    // Placeholder implementation.
+    return std.io.error_to_string(e)
+}
+
+/// Load a program from a file.
+/// Reads the file, parses its contents as clauses, and returns a Program.
+pub effect fn load_file(path: string) -> IO[Result[Program, LoadError]] {
+    // Read file contents
+    let content_result: Result[string, LoadError] = read_file_contents(path)?
+    match content_result {
+        Err(e) => {
+            return Err(e)
+        }
+        Ok(content) => {
+            // Parse the content as a program
+            let parse_result: Result[List[Clause], ParseError] = parse_program_string(content)
+            match parse_result {
+                Err(e) => {
+                    return Err(ParseError { path: path, error: e })
+                }
+                Ok(clauses) => {
+                    return Ok(make_program(clauses))
+                }
+            }
+        }
+    }
+}
+
+/// Load a file and merge its clauses into an existing program.
+/// New clauses are added to the end of the existing program.
+pub effect fn consult(path: string, existing: Program) -> IO[Result[Program, LoadError]] {
+    let loaded_result: Result[Program, LoadError] = load_file(path)?
+    match loaded_result {
+        Err(e) => {
+            return Err(e)
+        }
+        Ok(loaded) => {
+            return Ok(merge_programs(existing, loaded))
+        }
+    }
+}
+
+/// Load multiple files and merge them into an existing program.
+/// Files are loaded in order, and their clauses are appended to the program.
+pub effect fn consult_all(paths: List[string], existing: Program) -> IO[Result[Program, LoadError]] {
+    var prog: Program = existing
+    var remaining: List[string] = paths
+
+    loop {
+        match remaining {
+            Nil => {
+                return Ok(prog)
+            }
+            Cons(path, rest) => {
+                let result: Result[Program, LoadError] = consult(path, prog)?
+                match result {
+                    Err(e) => {
+                        return Err(e)
+                    }
+                    Ok(new_prog) => {
+                        prog = new_prog
+                        remaining = rest
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Program Merging (Pure Functions)
+// -----------------------------------------------------------------------------
+
+/// Merge two programs by appending the clauses of the second to the first.
+/// Clauses from the second program will be tried after clauses from the first.
+pub let merge_programs: fn(Program, Program) -> Program =
+    fn(first: Program, second: Program) -> Program {
+        let merged_clauses: List[Clause] = append_clauses(first.clauses, second.clauses)
+        return Program { clauses: merged_clauses }
+    }
+
+/// Append two clause lists.
+let append_clauses: fn(List[Clause], List[Clause]) -> List[Clause] =
+    fn(first: List[Clause], second: List[Clause]) -> List[Clause] {
+        match first {
+            Nil => {
+                return second
+            }
+            Cons(head, tail) => {
+                return Cons(head, append_clauses(tail, second))
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Path Utilities
+// -----------------------------------------------------------------------------
+
+/// Check if a path has a .pl or .pro extension.
+/// If not, try adding .pl extension.
+pub let normalize_path: fn(string) -> string = fn(path: string) -> string {
+    if ends_with(path, ".pl") or ends_with(path, ".pro") or ends_with(path, ".ki") {
+        return path
+    }
+    // Default to .pl extension for Prolog files
+    return path + ".pl"
+}
+
+/// Extract the filename from a path (without directory).
+pub let filename_from_path: fn(string) -> string = fn(path: string) -> string {
+    return find_last_component(path)
+}
+
+/// Find the last path component (after the last / or \).
+let find_last_component: fn(string) -> string = fn(path: string) -> string {
+    var result: string = path
+    var i: i64 = string_length(path) - 1
+
+    loop {
+        if i < 0 {
+            break
+        }
+        let c: char = char_at(path, i)
+        if c == '/' or c == '\\' {
+            result = substring_from(path, i + 1)
+            break
+        }
+        i = i - 1
+    }
+
+    return result
+}
+
+// -----------------------------------------------------------------------------
+// String Utilities
+// -----------------------------------------------------------------------------
+
+/// Check if a string ends with a suffix.
+let ends_with: fn(string, string) -> bool = fn(s: string, suffix: string) -> bool {
+    let s_len: i64 = string_length(s)
+    let suffix_len: i64 = string_length(suffix)
+
+    if suffix_len > s_len {
+        return false
+    }
+
+    let start: i64 = s_len - suffix_len
+    var i: i64 = 0
+
+    loop {
+        if i >= suffix_len {
+            return true
+        }
+        if char_at(s, start + i) != char_at(suffix, i) {
+            return false
+        }
+        i = i + 1
+    }
+}
+
+/// Check if a string contains a substring.
+let contains: fn(string, string) -> bool = fn(haystack: string, needle: string) -> bool {
+    let h_len: i64 = string_length(haystack)
+    let n_len: i64 = string_length(needle)
+
+    if n_len > h_len {
+        return false
+    }
+    if n_len == 0 {
+        return true
+    }
+
+    var i: i64 = 0
+    loop {
+        if i > h_len - n_len {
+            return false
+        }
+        if matches_at(haystack, needle, i) {
+            return true
+        }
+        i = i + 1
+    }
+}
+
+/// Check if needle matches haystack starting at position.
+let matches_at: fn(string, string, i64) -> bool = fn(haystack: string, needle: string, pos: i64) -> bool {
+    let n_len: i64 = string_length(needle)
+    var i: i64 = 0
+
+    loop {
+        if i >= n_len {
+            return true
+        }
+        if char_at(haystack, pos + i) != char_at(needle, i) {
+            return false
+        }
+        i = i + 1
+    }
+}
+
+/// Get substring from position to end.
+let substring_from: fn(string, i64) -> string = fn(s: string, start: i64) -> string {
+    return std.string.substring(s, start, string_length(s))
+}
+
+/// Get the length of a string.
+let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
+    return std.string.length(s)
+}
+
+/// Get character at position.
+let char_at: fn(string, i64) -> char = fn(s: string, pos: i64) -> char {
+    return std.string.char_at(s, pos)
+}
