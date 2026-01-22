@@ -176,10 +176,10 @@ A Prolog-style logic programming interpreter in Kira.
 ## Phase 5: Polish
 
 ### 5.1 Error Handling
-- [ ] Define comprehensive error types
-- [ ] Add source location to parse errors
-- [ ] Add stack trace to runtime errors
-- [ ] Improve error messages throughout
+- [x] Define comprehensive error types
+- [x] Add source location to parse errors
+- [x] Add stack trace to runtime errors
+- [x] Improve error messages throughout
 
 ### 5.2 REPL Improvements
 - [ ] Add `help.` command

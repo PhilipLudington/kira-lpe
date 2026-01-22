@@ -777,8 +777,12 @@ let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseErr
 /// Parse a clause (fact or rule).
 /// Fact: head.
 /// Rule: head :- body.
+/// Captures source location information for error reporting.
 let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
     fn(state: ParserState) -> Result[(ParserState, Clause), ParseError] {
+        // Remember start position for location tracking
+        let start_pos: Position = state.position
+
         // Parse the head
         let head_result: Result[(ParserState, Term), ParseError] = parse_term(state)
         match head_result {
@@ -787,13 +791,16 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                 let state2: ParserState = head_pair.0
                 let head: Term = head_pair.1
 
+                // Create location from starting position
+                let loc: ClauseLocation = location_from_position(start_pos)
+
                 match current_token(state2) {
                     Some(t) => {
                         match t.token {
                             TokDot => {
                                 // Fact: head.
                                 let state3: ParserState = advance(state2)
-                                return Ok((state3, make_fact(head)))
+                                return Ok((state3, make_fact_at(head, loc)))
                             }
                             TokImplies => {
                                 // Rule: head :- body.
@@ -809,7 +816,7 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                                                 match dot_tok.token {
                                                     TokDot => {
                                                         let state5: ParserState = advance(state4)
-                                                        return Ok((state5, make_rule(head, body_pair.1)))
+                                                        return Ok((state5, make_rule_at(head, body_pair.1, loc)))
                                                     }
                                                     _ => {
                                                         return Err(UnexpectedToken {

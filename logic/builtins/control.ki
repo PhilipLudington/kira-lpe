@@ -136,10 +136,63 @@ let dispatch_binary: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, S
                 return handler(arg1, arg2, rest_goals, subst)
             }
             _ => {
-                return BError("Binary predicate requires exactly 2 arguments")
+                let arity: i64 = count_args(args)
+                return BError("Arity error: binary predicate expects 2 arguments, got " + int_to_str(arity))
             }
         }
     }
+
+/// Count arguments in a term list.
+let count_args: fn(List[Term]) -> i64 = fn(args: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = args
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, rest) => {
+                count = count + 1
+                current = rest
+            }
+        }
+    }
+    return count
+}
+
+/// Convert i64 to string (local helper).
+let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+    loop {
+        if num == 0 { break }
+        let digit: i64 = num mod 10
+        let char: string = match digit {
+            0 => { "0" }
+            1 => { "1" }
+            2 => { "2" }
+            3 => { "3" }
+            4 => { "4" }
+            5 => { "5" }
+            6 => { "6" }
+            7 => { "7" }
+            8 => { "8" }
+            _ => { "9" }
+        }
+        result = char + result
+        num = num / 10
+    }
+    if is_negative {
+        result = "-" + result
+    }
+    return result
+}
 
 // -----------------------------------------------------------------------------
 // Builtin Implementations

@@ -11,15 +11,54 @@ import logic.term
 import logic.substitution
 import logic.unify
 import logic.builtins.control
+import logic.error
 
 // -----------------------------------------------------------------------------
 // Types
 // -----------------------------------------------------------------------------
 
-/// Result of evaluating an arithmetic expression.
+/// Specific arithmetic error kinds for detailed error reporting.
+pub type ArithErrorKind =
+    | AEDivisionByZero
+    | AEModuloByZero
+    | AENegativeExponent
+    | AEOverflow
+    | AEUnboundVariable { name: string }
+    | AEInvalidOperator { op: string }
+    | AENonNumericValue { description: string }
+    | AEArityMismatch { op: string, expected: i64, found: i64 }
+
+/// Result of evaluating an arithmetic expression with structured errors.
 pub type ArithResult =
     | ArithOk(i64)
-    | ArithError(string)
+    | ArithError(ArithErrorKind)
+
+/// Convert ArithErrorKind to a human-readable string.
+pub let arith_error_kind_to_string: fn(ArithErrorKind) -> string =
+    fn(kind: ArithErrorKind) -> string {
+        match kind {
+            AEDivisionByZero => { return "Division by zero" }
+            AEModuloByZero => { return "Modulo by zero" }
+            AENegativeExponent => { return "Negative exponent not supported for integer power" }
+            AEOverflow => { return "Integer overflow" }
+            AEUnboundVariable { name: n } => { return "Unbound variable in arithmetic expression: " + n }
+            AEInvalidOperator { op: o } => { return "Unknown arithmetic operator: " + o }
+            AENonNumericValue { description: d } => { return "Non-numeric value in arithmetic expression: " + d }
+            AEArityMismatch { op: o, expected: e, found: f } => {
+                return o + " operator requires " + int_to_string(e) +
+                       " argument(s), got " + int_to_string(f)
+            }
+        }
+    }
+
+/// Legacy: Convert ArithResult to string (for backward compatibility).
+pub let arith_error_to_string: fn(ArithResult) -> string =
+    fn(result: ArithResult) -> string {
+        match result {
+            ArithOk(n) => { return "ArithOk(" + int_to_string(n) + ")" }
+            ArithError(kind) => { return arith_error_kind_to_string(kind) }
+        }
+    }
 
 // Goals type alias (same as in resolve.ki)
 type Goals = List[Term]
@@ -38,17 +77,17 @@ type Goals = List[Term]
 /// Examples:
 ///   eval_arith(Num(42)) = ArithOk(42)
 ///   eval_arith(Compound("+", [Num(2), Num(3)])) = ArithOk(5)
-///   eval_arith(Var("X")) = ArithError("Unbound variable: X")
+///   eval_arith(Var("X")) = ArithError(AEUnboundVariable { name: "X" })
 pub let eval_arith: fn(Term) -> ArithResult = fn(term: Term) -> ArithResult {
     match term {
         Num(n) => {
             return ArithOk(n)
         }
         Var(name) => {
-            return ArithError("Unbound variable in arithmetic expression: " + name)
+            return ArithError(AEUnboundVariable { name: name })
         }
         Atom(name) => {
-            return ArithError("Atom in arithmetic expression: " + name)
+            return ArithError(AENonNumericValue { description: "atom '" + name + "'" })
         }
         Compound(op, args) => {
             return eval_compound(op, args)
@@ -61,9 +100,9 @@ let eval_compound: fn(string, List[Term]) -> ArithResult =
     fn(op: string, args: List[Term]) -> ArithResult {
         match op {
             // Binary operators
-            "+" => { return eval_binary_op(args, add_i64) }
+            "+" => { return eval_binary_op(args, "+", add_i64) }
             "-" => { return eval_minus(args) }  // Handle both unary and binary
-            "*" => { return eval_binary_op(args, mul_i64) }
+            "*" => { return eval_binary_op(args, "*", mul_i64) }
             "/" => { return eval_div(args, "/")}
             "//" => { return eval_div(args, "//") }
             "mod" => { return eval_mod(args) }
@@ -71,24 +110,28 @@ let eval_compound: fn(string, List[Term]) -> ArithResult =
             "^" => { return eval_power(args) }
             "abs" => { return eval_abs(args) }
             "sign" => { return eval_sign(args) }
-            "min" => { return eval_binary_op(args, min_i64) }
-            "max" => { return eval_binary_op(args, max_i64) }
+            "min" => { return eval_binary_op(args, "min", min_i64) }
+            "max" => { return eval_binary_op(args, "max", max_i64) }
             _ => {
-                return ArithError("Unknown arithmetic operator: " + op)
+                return ArithError(AEInvalidOperator { op: op })
             }
         }
     }
 
 /// Evaluate a binary arithmetic operation.
-let eval_binary_op: fn(List[Term], fn(i64, i64) -> i64) -> ArithResult =
-    fn(args: List[Term], op: fn(i64, i64) -> i64) -> ArithResult {
+let eval_binary_op: fn(List[Term], string, fn(i64, i64) -> i64) -> ArithResult =
+    fn(args: List[Term], op_name: string, op: fn(i64, i64) -> i64) -> ArithResult {
+        let arity: i64 = list_length_terms(args)
+        if arity != 2 {
+            return ArithError(AEArityMismatch { op: op_name, expected: 2, found: arity })
+        }
         match args {
             Cons(arg1, Cons(arg2, Nil)) => {
                 match eval_arith(arg1) {
-                    ArithError(msg) => { return ArithError(msg) }
+                    ArithError(kind) => { return ArithError(kind) }
                     ArithOk(v1) => {
                         match eval_arith(arg2) {
-                            ArithError(msg) => { return ArithError(msg) }
+                            ArithError(kind) => { return ArithError(kind) }
                             ArithOk(v2) => {
                                 return ArithOk(op(v1, v2))
                             }
@@ -97,35 +140,53 @@ let eval_binary_op: fn(List[Term], fn(i64, i64) -> i64) -> ArithResult =
                 }
             }
             _ => {
-                return ArithError("Binary operator requires exactly 2 arguments")
+                return ArithError(AEArityMismatch { op: op_name, expected: 2, found: arity })
             }
         }
     }
 
+/// Get the length of a term list.
+let list_length_terms: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, rest) => {
+                count = count + 1
+                current = rest
+            }
+        }
+    }
+    return count
+}
+
 /// Evaluate minus - handles both unary (-X) and binary (X - Y).
 let eval_minus: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    let arity: i64 = list_length_terms(args)
     match args {
         // Unary minus: -X
         Cons(arg, Nil) => {
             match eval_arith(arg) {
-                ArithError(msg) => { return ArithError(msg) }
+                ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v) => { return ArithOk(-v) }
             }
         }
         // Binary minus: X - Y
         Cons(arg1, Cons(arg2, Nil)) => {
             match eval_arith(arg1) {
-                ArithError(msg) => { return ArithError(msg) }
+                ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v1) => {
                     match eval_arith(arg2) {
-                        ArithError(msg) => { return ArithError(msg) }
+                        ArithError(kind) => { return ArithError(kind) }
                         ArithOk(v2) => { return ArithOk(v1 - v2) }
                     }
                 }
             }
         }
         _ => {
-            return ArithError("- operator requires 1 or 2 arguments")
+            // - accepts 1 or 2 args, so report expected as 2 if arity > 2
+            return ArithError(AEArityMismatch { op: "-", expected: 2, found: arity })
         }
     }
 }
@@ -133,16 +194,17 @@ let eval_minus: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithRes
 /// Evaluate division with division-by-zero check.
 let eval_div: fn(List[Term], string) -> ArithResult =
     fn(args: List[Term], op_name: string) -> ArithResult {
+        let arity: i64 = list_length_terms(args)
         match args {
             Cons(arg1, Cons(arg2, Nil)) => {
                 match eval_arith(arg1) {
-                    ArithError(msg) => { return ArithError(msg) }
+                    ArithError(kind) => { return ArithError(kind) }
                     ArithOk(v1) => {
                         match eval_arith(arg2) {
-                            ArithError(msg) => { return ArithError(msg) }
+                            ArithError(kind) => { return ArithError(kind) }
                             ArithOk(v2) => {
                                 if v2 == 0 {
-                                    return ArithError("Division by zero")
+                                    return ArithError(AEDivisionByZero)
                                 }
                                 return ArithOk(v1 / v2)
                             }
@@ -151,23 +213,24 @@ let eval_div: fn(List[Term], string) -> ArithResult =
                 }
             }
             _ => {
-                return ArithError(op_name + " operator requires exactly 2 arguments")
+                return ArithError(AEArityMismatch { op: op_name, expected: 2, found: arity })
             }
         }
     }
 
 /// Evaluate modulo with division-by-zero check.
 let eval_mod: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    let arity: i64 = list_length_terms(args)
     match args {
         Cons(arg1, Cons(arg2, Nil)) => {
             match eval_arith(arg1) {
-                ArithError(msg) => { return ArithError(msg) }
+                ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v1) => {
                     match eval_arith(arg2) {
-                        ArithError(msg) => { return ArithError(msg) }
+                        ArithError(kind) => { return ArithError(kind) }
                         ArithOk(v2) => {
                             if v2 == 0 {
-                                return ArithError("Modulo by zero")
+                                return ArithError(AEModuloByZero)
                             }
                             return ArithOk(v1 mod v2)
                         }
@@ -176,23 +239,24 @@ let eval_mod: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResul
             }
         }
         _ => {
-            return ArithError("mod operator requires exactly 2 arguments")
+            return ArithError(AEArityMismatch { op: "mod", expected: 2, found: arity })
         }
     }
 }
 
 /// Evaluate power (exponentiation).
 let eval_power: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    let arity: i64 = list_length_terms(args)
     match args {
         Cons(arg1, Cons(arg2, Nil)) => {
             match eval_arith(arg1) {
-                ArithError(msg) => { return ArithError(msg) }
+                ArithError(kind) => { return ArithError(kind) }
                 ArithOk(base) => {
                     match eval_arith(arg2) {
-                        ArithError(msg) => { return ArithError(msg) }
+                        ArithError(kind) => { return ArithError(kind) }
                         ArithOk(exp) => {
                             if exp < 0 {
-                                return ArithError("Negative exponent not supported for integer power")
+                                return ArithError(AENegativeExponent)
                             }
                             return ArithOk(int_power(base, exp))
                         }
@@ -201,17 +265,18 @@ let eval_power: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithRes
             }
         }
         _ => {
-            return ArithError("^ operator requires exactly 2 arguments")
+            return ArithError(AEArityMismatch { op: "^", expected: 2, found: arity })
         }
     }
 }
 
 /// Evaluate absolute value.
 let eval_abs: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    let arity: i64 = list_length_terms(args)
     match args {
         Cons(arg, Nil) => {
             match eval_arith(arg) {
-                ArithError(msg) => { return ArithError(msg) }
+                ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v) => {
                     if v < 0 {
                         return ArithOk(-v)
@@ -221,17 +286,18 @@ let eval_abs: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResul
             }
         }
         _ => {
-            return ArithError("abs requires exactly 1 argument")
+            return ArithError(AEArityMismatch { op: "abs", expected: 1, found: arity })
         }
     }
 }
 
 /// Evaluate sign (-1, 0, or 1).
 let eval_sign: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResult {
+    let arity: i64 = list_length_terms(args)
     match args {
         Cons(arg, Nil) => {
             match eval_arith(arg) {
-                ArithError(msg) => { return ArithError(msg) }
+                ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v) => {
                     if v < 0 {
                         return ArithOk(-1)
@@ -244,7 +310,7 @@ let eval_sign: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResu
             }
         }
         _ => {
-            return ArithError("sign requires exactly 1 argument")
+            return ArithError(AEArityMismatch { op: "sign", expected: 1, found: arity })
         }
     }
 }
@@ -269,8 +335,8 @@ pub let builtin_is: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 
         // Evaluate the arithmetic expression
         match eval_arith(expr_resolved) {
-            ArithError(msg) => {
-                return BError(msg)
+            ArithError(kind) => {
+                return BError(arith_error_kind_to_string(kind))
             }
             ArithOk(value) => {
                 // Unify result term with computed value
@@ -336,13 +402,13 @@ let compare_arith: fn(Term, Term, Goals, Substitution, fn(i64, i64) -> bool) -> 
 
         // Evaluate both as arithmetic expressions
         match eval_arith(t1_resolved) {
-            ArithError(msg) => {
-                return BError(msg)
+            ArithError(kind) => {
+                return BError(arith_error_kind_to_string(kind))
             }
             ArithOk(v1) => {
                 match eval_arith(t2_resolved) {
-                    ArithError(msg) => {
-                        return BError(msg)
+                    ArithError(kind) => {
+                        return BError(arith_error_kind_to_string(kind))
                     }
                     ArithOk(v2) => {
                         if cmp(v1, v2) {
@@ -406,12 +472,18 @@ let dispatch_binary_arith: fn(List[Term], Goals, Substitution,
     fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
     fn(args: List[Term], rest_goals: Goals, subst: Substitution,
        handler: fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        let arity: i64 = list_length_terms(args)
         match args {
             Cons(arg1, Cons(arg2, Nil)) => {
                 return handler(arg1, arg2, rest_goals, subst)
             }
             _ => {
-                return BError("Arithmetic predicate requires exactly 2 arguments")
+                let err: ArithErrorKind = AEArityMismatch {
+                    op: "arithmetic predicate",
+                    expected: 2,
+                    found: arity
+                }
+                return BError(arith_error_kind_to_string(err))
             }
         }
     }
@@ -437,16 +509,10 @@ pub let is_arith_error: fn(ArithResult) -> bool = fn(result: ArithResult) -> boo
 }
 
 /// Convert ArithResult to string for debugging.
-pub let arith_result_to_string: fn(ArithResult) -> string =
+/// Uses arith_error_to_string which is defined near the type definitions.
+pub let arith_result_to_string_debug: fn(ArithResult) -> string =
     fn(result: ArithResult) -> string {
-        match result {
-            ArithOk(n) => {
-                return "ArithOk(" + int_to_string(n) + ")"
-            }
-            ArithError(msg) => {
-                return "ArithError(" + msg + ")"
-            }
-        }
+        return arith_error_to_string(result)
     }
 
 // -----------------------------------------------------------------------------

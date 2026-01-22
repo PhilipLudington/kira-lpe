@@ -52,7 +52,7 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                         }
                     }
                 }
-                return BError("First argument to append must be a list")
+                return BError("Type error in append/3: first argument must be a list, got atom '" + name + "'")
             }
             Compound(functor, args) => {
                 if functor == LIST_CONS {
@@ -80,11 +80,11 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                             }
                         }
                         _ => {
-                            return BError("Malformed list in append")
+                            return BError("Type error in append/3: malformed list structure")
                         }
                     }
                 }
-                return BError("First argument to append must be a list")
+                return BError("Type error in append/3: first argument must be a list, got compound term")
             }
             Var(_) => {
                 // l1 is unbound - need to handle append(X, Y, Z) mode
@@ -107,15 +107,15 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                                 None => { return BFailure }
                             }
                         }
-                        return BError("Cannot determine append split with unbound first argument")
+                        return BError("Instantiation error in append/3: first argument must be bound when result is not []")
                     }
                     _ => {
-                        return BError("Cannot determine append split with unbound first argument")
+                        return BError("Instantiation error in append/3: first argument must be bound when result is not []")
                     }
                 }
             }
             _ => {
-                return BError("First argument to append must be a list")
+                return BError("Type error in append/3: first argument must be a list")
             }
         }
     }
@@ -135,7 +135,7 @@ pub let builtin_member: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     // Empty list has no members
                     return BFailure
                 }
-                return BError("Second argument to member must be a list")
+                return BError("Type error in member/2: second argument must be a list")
             }
             Compound(functor, args) => {
                 if functor == LIST_CONS {
@@ -157,17 +157,17 @@ pub let builtin_member: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                             }
                         }
                         _ => {
-                            return BError("Malformed list in member")
+                            return BError("Type error in member/2: malformed list structure")
                         }
                     }
                 }
-                return BError("Second argument to member must be a list")
+                return BError("Type error in member/2: second argument must be a list")
             }
             Var(_) => {
-                return BError("Second argument to member must be a ground list")
+                return BError("Instantiation error in member/2: second argument must be a ground list")
             }
             _ => {
-                return BError("Second argument to member must be a list")
+                return BError("Type error in member/2: second argument must be a list")
             }
         }
     }
@@ -199,10 +199,10 @@ pub let builtin_length: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                 // List is not fully ground
                 match l {
                     Var(_) => {
-                        return BError("First argument to length must be a ground list")
+                        return BError("Instantiation error in length/2: first argument must be a ground list")
                     }
                     _ => {
-                        return BError("Invalid list in length")
+                        return BError("Type error in length/2: first argument must be a proper list")
                     }
                 }
             }
@@ -269,7 +269,7 @@ pub let builtin_reverse: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                 }
             }
             None => {
-                return BError("First argument to reverse must be a ground list")
+                return BError("Instantiation error in reverse/2: first argument must be a ground list")
             }
         }
     }
@@ -285,7 +285,7 @@ pub let builtin_nth0: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult
         match i {
             Num(n) => {
                 if n < 0 {
-                    return BError("Index to nth0 must be non-negative")
+                    return BError("Domain error in nth0/3: index must be non-negative")
                 }
 
                 match get_nth_element(l, n) {
@@ -305,10 +305,10 @@ pub let builtin_nth0: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult
                 }
             }
             Var(_) => {
-                return BError("Index to nth0 must be ground")
+                return BError("Instantiation error in nth0/3: index must be bound")
             }
             _ => {
-                return BError("Index to nth0 must be a number")
+                return BError("Type error in nth0/3: index must be a number")
             }
         }
     }
@@ -426,7 +426,7 @@ pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 return builtin_append(a1, a2, a3, rest_goals, subst)
                             }
                             _ => {
-                                return BError("append/3 requires exactly 3 arguments")
+                                return BError("Arity error: append/3 requires exactly 3 arguments")
                             }
                         }
                     }
@@ -436,7 +436,7 @@ pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 return builtin_member(a1, a2, rest_goals, subst)
                             }
                             _ => {
-                                return BError("member/2 requires exactly 2 arguments")
+                                return BError("Arity error: member/2 requires exactly 2 arguments")
                             }
                         }
                     }
@@ -446,7 +446,7 @@ pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 return builtin_length(a1, a2, rest_goals, subst)
                             }
                             _ => {
-                                return BError("length/2 requires exactly 2 arguments")
+                                return BError("Arity error: length/2 requires exactly 2 arguments")
                             }
                         }
                     }
@@ -456,7 +456,7 @@ pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 return builtin_reverse(a1, a2, rest_goals, subst)
                             }
                             _ => {
-                                return BError("reverse/2 requires exactly 2 arguments")
+                                return BError("Arity error: reverse/2 requires exactly 2 arguments")
                             }
                         }
                     }
@@ -466,7 +466,7 @@ pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 return builtin_nth0(a1, a2, a3, rest_goals, subst)
                             }
                             _ => {
-                                return BError("nth0/3 requires exactly 3 arguments")
+                                return BError("Arity error: nth0/3 requires exactly 3 arguments")
                             }
                         }
                     }
@@ -476,7 +476,7 @@ pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 return builtin_last(a1, a2, rest_goals, subst)
                             }
                             _ => {
-                                return BError("last/2 requires exactly 2 arguments")
+                                return BError("Arity error: last/2 requires exactly 2 arguments")
                             }
                         }
                     }

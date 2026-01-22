@@ -23,6 +23,16 @@ pub type Goal = Term
 /// A conjunction of goals still to prove.
 pub type Goals = List[Goal]
 
+/// A frame in the goal stack for error reporting.
+/// Records each goal as it was called, along with depth info.
+pub type GoalStackFrame = {
+    goal: Goal,       // The goal at this frame
+    depth: i64        // Depth in the proof tree
+}
+
+/// Stack of goals for error reporting (most recent first).
+pub type GoalStack = List[GoalStackFrame]
+
 /// A choice point saves the state needed for backtracking.
 /// When we try a clause and it fails, we can backtrack to this point
 /// and try the next clause.
@@ -30,7 +40,8 @@ pub type ChoicePoint = {
     goals: Goals,                   // Current goals to prove
     subst: Substitution,            // Current variable bindings
     remaining_clauses: List[Clause], // Untried clauses for current goal
-    var_counter: i64                // Counter for variable renaming
+    var_counter: i64,               // Counter for variable renaming
+    goal_stack: GoalStack           // Stack of goals for error context
 }
 
 /// The search state is a stack of choice points.
@@ -42,6 +53,12 @@ pub type QueryResult =
     | Success(Substitution)         // Found a solution with these bindings
     | Failure                       // No (more) solutions exist
     | Error(string)                 // An error occurred
+
+/// Result with full error context (for enhanced error reporting).
+pub type QueryResultWithContext =
+    | SuccessCtx(Substitution)
+    | FailureCtx
+    | ErrorCtx { message: string, goal_stack: GoalStack }
 
 // -----------------------------------------------------------------------------
 // Constructors
@@ -64,7 +81,8 @@ pub let initial_state: fn(Goals) -> SearchState = fn(query: Goals) -> SearchStat
                 goals: Nil,
                 subst: empty_subst(),
                 remaining_clauses: Nil,
-                var_counter: 0
+                var_counter: 0,
+                goal_stack: Nil
             }
             return Cons(cp, Nil)
         }
@@ -76,7 +94,8 @@ pub let initial_state: fn(Goals) -> SearchState = fn(query: Goals) -> SearchStat
                 goals: query,
                 subst: empty_subst(),
                 remaining_clauses: Nil,
-                var_counter: 0
+                var_counter: 0,
+                goal_stack: Nil
             }
             return Cons(cp, Nil)
         }
@@ -90,9 +109,37 @@ pub let make_choice_point: fn(Goals, Substitution, List[Clause], i64) -> ChoiceP
             goals: goals,
             subst: subst,
             remaining_clauses: clauses,
-            var_counter: counter
+            var_counter: counter,
+            goal_stack: Nil
         }
     }
+
+/// Create a choice point with goal stack.
+pub let make_choice_point_with_stack: fn(Goals, Substitution, List[Clause], i64, GoalStack) -> ChoicePoint =
+    fn(goals: Goals, subst: Substitution, clauses: List[Clause], counter: i64, stack: GoalStack) -> ChoicePoint {
+        return ChoicePoint {
+            goals: goals,
+            subst: subst,
+            remaining_clauses: clauses,
+            var_counter: counter,
+            goal_stack: stack
+        }
+    }
+
+/// Push a goal onto the stack.
+let push_goal: fn(GoalStack, Goal, i64) -> GoalStack =
+    fn(stack: GoalStack, goal: Goal, depth: i64) -> GoalStack {
+        let frame: GoalStackFrame = GoalStackFrame { goal: goal, depth: depth }
+        return Cons(frame, stack)
+    }
+
+/// Get the current depth from the stack.
+let stack_depth: fn(GoalStack) -> i64 = fn(stack: GoalStack) -> i64 {
+    match stack {
+        Nil => { return 0 }
+        Cons(frame, _) => { return frame.depth }
+    }
+}
 
 // -----------------------------------------------------------------------------
 // Single Resolution Step
@@ -202,6 +249,10 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                         return (Success(cp.subst), rest_state)
                     }
                     Cons(goal, rest_goals) => {
+                        // Update goal stack for error tracking
+                        let current_depth: i64 = stack_depth(cp.goal_stack) + 1
+                        let new_stack: GoalStack = push_goal(cp.goal_stack, goal, current_depth)
+
                         // First, check if this goal is a builtin predicate
                         let builtin_result: BuiltinResult = try_builtin(goal, rest_goals, cp.subst)
 
@@ -212,7 +263,8 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                     goals: new_goals,
                                     subst: new_subst,
                                     remaining_clauses: Nil,
-                                    var_counter: cp.var_counter
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack
                                 }
                                 return search(program, Cons(new_cp, rest_state))
                             }
@@ -221,8 +273,9 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                 return search(program, rest_state)
                             }
                             BError(msg) => {
-                                // Builtin error - report it
-                                return (Error(msg), Nil)
+                                // Builtin error - report it with stack trace
+                                let error_msg: string = format_error_with_stack(msg, new_stack)
+                                return (Error(error_msg), Nil)
                             }
                             BNotBuiltin => {
                                 // Not a builtin - use normal clause resolution
@@ -230,7 +283,7 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                 let clauses: List[Clause] = get_clauses_to_try(program, goal, cp.remaining_clauses)
 
                                 // Try to find a solution with these clauses
-                                return try_clauses(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state)
+                                return try_clauses_with_stack(program, goal, rest_goals, cp.subst, clauses, cp.var_counter, rest_state, new_stack)
                             }
                         }
                     }
@@ -238,6 +291,72 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
             }
         }
     }
+
+/// Format an error message with goal stack trace.
+let format_error_with_stack: fn(string, GoalStack) -> string =
+    fn(msg: string, stack: GoalStack) -> string {
+        var result: string = msg
+        match stack {
+            Nil => { return result }
+            _ => {
+                result = result + "\n  Goal stack (most recent first):"
+                var current: GoalStack = stack
+                var count: i64 = 0
+                let max_frames: i64 = 10
+                loop {
+                    match current {
+                        Nil => { break }
+                        Cons(frame, rest) => {
+                            if count >= max_frames {
+                                result = result + "\n    ... (more frames omitted)"
+                                break
+                            }
+                            result = result + "\n    [" + int_to_string_local(frame.depth) + "] " + term_to_string(frame.goal)
+                            current = rest
+                            count = count + 1
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+/// Local int_to_string helper.
+let int_to_string_local: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+    loop {
+        if num == 0 { break }
+        let digit: i64 = num mod 10
+        let char: string = match digit {
+            0 => { "0" }
+            1 => { "1" }
+            2 => { "2" }
+            3 => { "3" }
+            4 => { "4" }
+            5 => { "5" }
+            6 => { "6" }
+            7 => { "7" }
+            8 => { "8" }
+            _ => { "9" }
+        }
+        result = char + result
+        num = num / 10
+    }
+    if is_negative {
+        result = "-" + result
+    }
+    return result
+}
 
 /// Get clauses to try for a goal.
 /// If remaining_clauses is non-empty (we're backtracking), use those.
@@ -259,6 +378,13 @@ let get_clauses_to_try: fn(Program, Goal, List[Clause]) -> List[Clause] =
 /// Try each clause in turn until one succeeds or we run out.
 let try_clauses: fn(Program, Goal, Goals, Substitution, List[Clause], i64, SearchState) -> (QueryResult, SearchState) =
     fn(program: Program, goal: Goal, rest_goals: Goals, subst: Substitution, clauses: List[Clause], counter: i64, rest_state: SearchState) -> (QueryResult, SearchState) {
+        // Use the stack-aware version with empty stack for backward compatibility
+        return try_clauses_with_stack(program, goal, rest_goals, subst, clauses, counter, rest_state, Nil)
+    }
+
+/// Try each clause in turn with goal stack tracking.
+let try_clauses_with_stack: fn(Program, Goal, Goals, Substitution, List[Clause], i64, SearchState, GoalStack) -> (QueryResult, SearchState) =
+    fn(program: Program, goal: Goal, rest_goals: Goals, subst: Substitution, clauses: List[Clause], counter: i64, rest_state: SearchState, stack: GoalStack) -> (QueryResult, SearchState) {
         match clauses {
             Nil => {
                 // No more clauses to try - backtrack
@@ -269,7 +395,7 @@ let try_clauses: fn(Program, Goal, Goals, Substitution, List[Clause], i64, Searc
                 match resolve_step(goal, rest_goals, subst, clause, counter) {
                     None => {
                         // Unification failed - try next clause
-                        return try_clauses(program, goal, rest_goals, subst, more_clauses, counter, rest_state)
+                        return try_clauses_with_stack(program, goal, rest_goals, subst, more_clauses, counter, rest_state, stack)
                     }
                     Some((new_goals, new_subst, new_counter)) => {
                         // Unification succeeded
@@ -278,7 +404,8 @@ let try_clauses: fn(Program, Goal, Goals, Substitution, List[Clause], i64, Searc
                             goals: Cons(goal, rest_goals),
                             subst: subst,
                             remaining_clauses: more_clauses,
-                            var_counter: counter
+                            var_counter: counter,
+                            goal_stack: stack
                         }
 
                         // Create a choice point for the new state
@@ -286,7 +413,8 @@ let try_clauses: fn(Program, Goal, Goals, Substitution, List[Clause], i64, Searc
                             goals: new_goals,
                             subst: new_subst,
                             remaining_clauses: Nil,
-                            var_counter: new_counter
+                            var_counter: new_counter,
+                            goal_stack: stack
                         }
 
                         // Push both: new state on top, alternatives below
@@ -404,6 +532,38 @@ pub let goals_to_string: fn(Goals) -> string = fn(goals: Goals) -> string {
         }
     }
 }
+
+/// Convert a goal stack to a formatted string (public function).
+pub let goal_stack_to_string: fn(GoalStack) -> string =
+    fn(stack: GoalStack) -> string {
+        match stack {
+            Nil => { return "(empty stack)" }
+            _ => {
+                var result: string = ""
+                var current: GoalStack = stack
+                var count: i64 = 0
+                let max_frames: i64 = 10
+                loop {
+                    match current {
+                        Nil => { break }
+                        Cons(frame, rest) => {
+                            if count >= max_frames {
+                                result = result + "\n  ... (more frames omitted)"
+                                break
+                            }
+                            if count > 0 {
+                                result = result + "\n"
+                            }
+                            result = result + "  [" + int_to_string_local(frame.depth) + "] " + term_to_string(frame.goal)
+                            current = rest
+                            count = count + 1
+                        }
+                    }
+                }
+                return result
+            }
+        }
+    }
 
 // -----------------------------------------------------------------------------
 // Helper Functions

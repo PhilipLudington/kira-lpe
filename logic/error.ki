@@ -1,0 +1,591 @@
+// logic/error.ki - Comprehensive Error Types
+//
+// This module defines structured error types for the entire logic programming
+// engine. It provides rich error context including source locations, goal stacks,
+// and specific error variants for different error categories.
+
+module logic.error
+
+import logic.term
+import logic.parser.lexer
+
+// =============================================================================
+// Source Location Types
+// =============================================================================
+
+/// Re-export Position from lexer for convenience.
+/// Position contains line, column, and offset.
+pub type SourceLocation = Position
+
+/// A span in source code (start and end positions).
+pub type SourceSpan = {
+    start: SourceLocation,
+    end: SourceLocation
+}
+
+/// Create a source location at a specific line and column.
+pub let make_location: fn(i64, i64) -> SourceLocation =
+    fn(line: i64, column: i64) -> SourceLocation {
+        return Position { line: line, column: column, offset: 0 }
+    }
+
+/// Create an unknown/unspecified location.
+pub let unknown_location: fn() -> SourceLocation = fn() -> SourceLocation {
+    return Position { line: 0, column: 0, offset: 0 }
+}
+
+/// Check if a location is known (non-zero line).
+pub let is_known_location: fn(SourceLocation) -> bool =
+    fn(loc: SourceLocation) -> bool {
+        return loc.line > 0
+    }
+
+/// Format a source location as a string.
+pub let location_to_string: fn(SourceLocation) -> string =
+    fn(loc: SourceLocation) -> string {
+        if loc.line == 0 {
+            return "<unknown location>"
+        }
+        return "line " + int_to_string(loc.line) + ", column " + int_to_string(loc.column)
+    }
+
+// =============================================================================
+// Error Context Types
+// =============================================================================
+
+/// Context about the goal that failed.
+pub type GoalContext = {
+    goal: Term,              // The goal that was being proven
+    clause_name: string,     // Name of the predicate (e.g., "append/3")
+    location: SourceLocation // Where the goal was defined (if known)
+}
+
+/// A frame in the execution stack trace.
+pub type StackFrame = {
+    goal: Term,              // Goal at this frame
+    depth: i64,              // Depth in the proof tree
+    location: SourceLocation // Source location (if known)
+}
+
+/// Full execution context for error reporting.
+pub type ExecutionContext = {
+    current_goal: Option[GoalContext],    // The failing goal
+    stack_trace: List[StackFrame],        // Call stack
+    file_path: Option[string]             // Source file being executed
+}
+
+/// Create an empty execution context.
+pub let empty_context: fn() -> ExecutionContext = fn() -> ExecutionContext {
+    return ExecutionContext {
+        current_goal: None,
+        stack_trace: Nil,
+        file_path: None
+    }
+}
+
+/// Create a context with just a goal.
+pub let context_with_goal: fn(Term) -> ExecutionContext =
+    fn(goal: Term) -> ExecutionContext {
+        let goal_ctx: GoalContext = GoalContext {
+            goal: goal,
+            clause_name: goal_name(goal),
+            location: unknown_location()
+        }
+        return ExecutionContext {
+            current_goal: Some(goal_ctx),
+            stack_trace: Nil,
+            file_path: None
+        }
+    }
+
+/// Add a stack frame to the context.
+pub let push_frame: fn(ExecutionContext, Term, i64) -> ExecutionContext =
+    fn(ctx: ExecutionContext, goal: Term, depth: i64) -> ExecutionContext {
+        let frame: StackFrame = StackFrame {
+            goal: goal,
+            depth: depth,
+            location: unknown_location()
+        }
+        return ExecutionContext {
+            current_goal: ctx.current_goal,
+            stack_trace: Cons(frame, ctx.stack_trace),
+            file_path: ctx.file_path
+        }
+    }
+
+// =============================================================================
+// Runtime Error Types
+// =============================================================================
+
+/// Comprehensive runtime error type with structured variants.
+pub type RuntimeError =
+    // Arithmetic errors
+    | ArithmeticError {
+        kind: ArithErrorKind,
+        expression: Term,
+        context: ExecutionContext
+    }
+    // Type errors (wrong argument type)
+    | TypeError {
+        expected: string,
+        found: string,
+        argument: Term,
+        predicate: string,
+        context: ExecutionContext
+    }
+    // Instantiation errors (unbound variable where ground term expected)
+    | InstantiationError {
+        variable: string,
+        predicate: string,
+        context: ExecutionContext
+    }
+    // Arity errors (wrong number of arguments)
+    | ArityError {
+        predicate: string,
+        expected: i64,
+        found: i64,
+        context: ExecutionContext
+    }
+    // Domain errors (argument outside valid domain)
+    | DomainError {
+        domain: string,
+        value: Term,
+        predicate: string,
+        context: ExecutionContext
+    }
+    // Existence errors (predicate/resource not found)
+    | ExistenceError {
+        resource_type: string,
+        resource_name: string,
+        context: ExecutionContext
+    }
+    // Permission errors (operation not allowed)
+    | PermissionError {
+        operation: string,
+        resource: string,
+        reason: string,
+        context: ExecutionContext
+    }
+    // Representation errors (term cannot be represented)
+    | RepresentationError {
+        what: string,
+        reason: string,
+        context: ExecutionContext
+    }
+    // System errors
+    | SystemError {
+        message: string,
+        context: ExecutionContext
+    }
+
+/// Specific arithmetic error kinds.
+pub type ArithErrorKind =
+    | DivisionByZero
+    | ModuloByZero
+    | NegativeExponent
+    | Overflow
+    | UnboundVariable(string)
+    | InvalidOperator(string)
+    | NonNumericValue(string)
+
+// =============================================================================
+// Error Constructors
+// =============================================================================
+
+/// Create an arithmetic error.
+pub let make_arith_error: fn(ArithErrorKind, Term) -> RuntimeError =
+    fn(kind: ArithErrorKind, expr: Term) -> RuntimeError {
+        return ArithmeticError {
+            kind: kind,
+            expression: expr,
+            context: context_with_goal(expr)
+        }
+    }
+
+/// Create a type error.
+pub let make_type_error: fn(string, string, Term, string) -> RuntimeError =
+    fn(expected: string, found: string, arg: Term, pred: string) -> RuntimeError {
+        return TypeError {
+            expected: expected,
+            found: found,
+            argument: arg,
+            predicate: pred,
+            context: empty_context()
+        }
+    }
+
+/// Create an instantiation error.
+pub let make_instantiation_error: fn(string, string) -> RuntimeError =
+    fn(var_name: string, pred: string) -> RuntimeError {
+        return InstantiationError {
+            variable: var_name,
+            predicate: pred,
+            context: empty_context()
+        }
+    }
+
+/// Create an arity error.
+pub let make_arity_error: fn(string, i64, i64) -> RuntimeError =
+    fn(pred: string, expected: i64, found: i64) -> RuntimeError {
+        return ArityError {
+            predicate: pred,
+            expected: expected,
+            found: found,
+            context: empty_context()
+        }
+    }
+
+/// Create a domain error.
+pub let make_domain_error: fn(string, Term, string) -> RuntimeError =
+    fn(domain: string, value: Term, pred: string) -> RuntimeError {
+        return DomainError {
+            domain: domain,
+            value: value,
+            predicate: pred,
+            context: empty_context()
+        }
+    }
+
+/// Create an existence error.
+pub let make_existence_error: fn(string, string) -> RuntimeError =
+    fn(resource_type: string, resource_name: string) -> RuntimeError {
+        return ExistenceError {
+            resource_type: resource_type,
+            resource_name: resource_name,
+            context: empty_context()
+        }
+    }
+
+/// Create a system error.
+pub let make_system_error: fn(string) -> RuntimeError =
+    fn(message: string) -> RuntimeError {
+        return SystemError {
+            message: message,
+            context: empty_context()
+        }
+    }
+
+// =============================================================================
+// Error to String Conversion
+// =============================================================================
+
+/// Convert a RuntimeError to a human-readable string.
+pub let runtime_error_to_string: fn(RuntimeError) -> string =
+    fn(err: RuntimeError) -> string {
+        match err {
+            ArithmeticError { kind: k, expression: e, context: ctx } => {
+                let kind_str: string = arith_kind_to_string(k)
+                let expr_str: string = term_to_string(e)
+                let base: string = "Arithmetic error: " + kind_str + " in expression: " + expr_str
+                return add_context_info(base, ctx)
+            }
+            TypeError { expected: exp, found: fnd, argument: arg, predicate: pred, context: ctx } => {
+                let base: string = "Type error in " + pred + ": expected " + exp +
+                                   ", found " + fnd + " (" + term_to_string(arg) + ")"
+                return add_context_info(base, ctx)
+            }
+            InstantiationError { variable: v, predicate: pred, context: ctx } => {
+                let base: string = "Instantiation error in " + pred +
+                                   ": variable " + v + " is not bound"
+                return add_context_info(base, ctx)
+            }
+            ArityError { predicate: pred, expected: exp, found: fnd, context: ctx } => {
+                let base: string = "Arity error: " + pred + " expects " +
+                                   int_to_string(exp) + " arguments, got " + int_to_string(fnd)
+                return add_context_info(base, ctx)
+            }
+            DomainError { domain: dom, value: val, predicate: pred, context: ctx } => {
+                let base: string = "Domain error in " + pred + ": " +
+                                   term_to_string(val) + " is not a valid " + dom
+                return add_context_info(base, ctx)
+            }
+            ExistenceError { resource_type: rt, resource_name: rn, context: ctx } => {
+                let base: string = "Existence error: " + rt + " '" + rn + "' does not exist"
+                return add_context_info(base, ctx)
+            }
+            PermissionError { operation: op, resource: res, reason: rsn, context: ctx } => {
+                let base: string = "Permission error: cannot " + op + " " + res + ": " + rsn
+                return add_context_info(base, ctx)
+            }
+            RepresentationError { what: w, reason: r, context: ctx } => {
+                let base: string = "Representation error: " + w + " - " + r
+                return add_context_info(base, ctx)
+            }
+            SystemError { message: msg, context: ctx } => {
+                let base: string = "System error: " + msg
+                return add_context_info(base, ctx)
+            }
+        }
+    }
+
+/// Convert ArithErrorKind to string.
+let arith_kind_to_string: fn(ArithErrorKind) -> string =
+    fn(kind: ArithErrorKind) -> string {
+        match kind {
+            DivisionByZero => { return "division by zero" }
+            ModuloByZero => { return "modulo by zero" }
+            NegativeExponent => { return "negative exponent" }
+            Overflow => { return "integer overflow" }
+            UnboundVariable(name) => { return "unbound variable: " + name }
+            InvalidOperator(op) => { return "unknown operator: " + op }
+            NonNumericValue(val) => { return "non-numeric value: " + val }
+        }
+    }
+
+/// Add context information to an error message.
+let add_context_info: fn(string, ExecutionContext) -> string =
+    fn(base: string, ctx: ExecutionContext) -> string {
+        var result: string = base
+
+        // Add goal info if available
+        match ctx.current_goal {
+            Some(goal_ctx) => {
+                if is_known_location(goal_ctx.location) {
+                    result = result + "\n  at " + location_to_string(goal_ctx.location)
+                }
+            }
+            None => {}
+        }
+
+        // Add file path if available
+        match ctx.file_path {
+            Some(path) => {
+                result = result + "\n  in file: " + path
+            }
+            None => {}
+        }
+
+        // Add stack trace if available
+        match ctx.stack_trace {
+            Nil => {}
+            _ => {
+                result = result + "\n  Stack trace:"
+                result = result + format_stack_trace(ctx.stack_trace)
+            }
+        }
+
+        return result
+    }
+
+/// Format stack trace frames.
+let format_stack_trace: fn(List[StackFrame]) -> string =
+    fn(frames: List[StackFrame]) -> string {
+        var result: string = ""
+        var current: List[StackFrame] = frames
+        var count: i64 = 0
+        let max_frames: i64 = 10
+
+        loop {
+            match current {
+                Nil => { break }
+                Cons(frame, rest) => {
+                    if count >= max_frames {
+                        result = result + "\n    ... (more frames omitted)"
+                        break
+                    }
+                    result = result + "\n    [" + int_to_string(frame.depth) + "] " +
+                             term_to_string(frame.goal)
+                    if is_known_location(frame.location) {
+                        result = result + " at " + location_to_string(frame.location)
+                    }
+                    current = rest
+                    count = count + 1
+                }
+            }
+        }
+        return result
+    }
+
+// =============================================================================
+// Error Conversion from Legacy Strings
+// =============================================================================
+
+/// Convert a legacy string error message to a RuntimeError.
+/// This is for backward compatibility during the transition period.
+pub let from_string_error: fn(string) -> RuntimeError =
+    fn(msg: string) -> RuntimeError {
+        // Try to parse known error patterns
+        if contains_str(msg, "Division by zero") {
+            return make_arith_error(DivisionByZero, Atom("unknown"))
+        }
+        if contains_str(msg, "Modulo by zero") {
+            return make_arith_error(ModuloByZero, Atom("unknown"))
+        }
+        if contains_str(msg, "Unbound variable") {
+            // Extract variable name if possible
+            let var_name: string = extract_after(msg, "Unbound variable in arithmetic expression: ")
+            if var_name != "" {
+                return make_arith_error(UnboundVariable(var_name), Var(var_name))
+            }
+            return make_instantiation_error("unknown", "unknown")
+        }
+        if contains_str(msg, "requires exactly") {
+            return make_arity_error("unknown", 0, 0)
+        }
+        // Default to system error
+        return make_system_error(msg)
+    }
+
+// =============================================================================
+// Query Result Type (Enhanced)
+// =============================================================================
+
+/// Enhanced query result with structured errors.
+pub type QueryResultE =
+    | SuccessE(Substitution)           // Found a solution
+    | FailureE                         // No (more) solutions
+    | ErrorE(RuntimeError)             // Runtime error occurred
+
+/// Import Substitution type for the result.
+import logic.substitution
+
+// =============================================================================
+// Helper Functions
+// =============================================================================
+
+/// Get the name/arity string for a goal (e.g., "append/3").
+let goal_name: fn(Term) -> string = fn(goal: Term) -> string {
+    match goal {
+        Atom(name) => { return name + "/0" }
+        Compound(name, args) => {
+            return name + "/" + int_to_string(list_length(args))
+        }
+        Var(name) => { return "call(" + name + ")" }
+        Num(n) => { return int_to_string(n) }
+    }
+}
+
+/// Get the length of a term list.
+let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, rest) => {
+                count = count + 1
+                current = rest
+            }
+        }
+    }
+    return count
+}
+
+/// Check if a string contains a substring.
+let contains_str: fn(string, string) -> bool = fn(haystack: string, needle: string) -> bool {
+    // Simple containment check - would be better with proper string library
+    // For now, check if needle appears at any position
+    let h_len: i64 = str_length(haystack)
+    let n_len: i64 = str_length(needle)
+
+    if n_len > h_len {
+        return false
+    }
+    if n_len == 0 {
+        return true
+    }
+
+    var i: i64 = 0
+    loop {
+        if i > h_len - n_len {
+            break
+        }
+        if str_substring(haystack, i, n_len) == needle {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Extract text after a prefix.
+let extract_after: fn(string, string) -> string = fn(s: string, prefix: string) -> string {
+    let s_len: i64 = str_length(s)
+    let p_len: i64 = str_length(prefix)
+
+    if p_len > s_len {
+        return ""
+    }
+
+    if str_substring(s, 0, p_len) == prefix {
+        return str_substring(s, p_len, s_len - p_len)
+    }
+    return ""
+}
+
+/// Get string length (placeholder - would use std library).
+let str_length: fn(string) -> i64 = fn(s: string) -> i64 {
+    // This would be provided by std library
+    var len: i64 = 0
+    var remaining: string = s
+    loop {
+        if remaining == "" {
+            break
+        }
+        len = len + 1
+        remaining = str_drop(remaining, 1)
+    }
+    return len
+}
+
+/// Get substring (placeholder - would use std library).
+let str_substring: fn(string, i64, i64) -> string = fn(s: string, start: i64, length: i64) -> string {
+    // This would be provided by std library
+    // Simplified placeholder
+    return s
+}
+
+/// Drop n characters from string (placeholder).
+let str_drop: fn(string, i64) -> string = fn(s: string, n: i64) -> string {
+    // Placeholder - actual implementation would depend on Kira's string library
+    return ""
+}
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}

@@ -7,10 +7,18 @@ module logic.clause
 
 import logic.term
 import logic.substitution
+import logic.parser.lexer
 
 // -----------------------------------------------------------------------------
 // Types
 // -----------------------------------------------------------------------------
+
+/// Source location information for a clause.
+pub type ClauseLocation = {
+    file_path: Option[string],  // Path to the source file (if from file)
+    line: i64,                  // Line number (1-indexed, 0 if unknown)
+    column: i64                 // Column number (1-indexed, 0 if unknown)
+}
 
 /// A clause represents a fact or rule in a logic program.
 ///
@@ -26,9 +34,78 @@ import logic.substitution
 ///        )
 ///      }
 pub type Clause = {
-    head: Term,           // The conclusion (must be Compound or Atom)
-    body: List[Term]      // The conditions (empty for facts)
+    head: Term,               // The conclusion (must be Compound or Atom)
+    body: List[Term],         // The conditions (empty for facts)
+    location: ClauseLocation  // Source location for error reporting
 }
+
+// -----------------------------------------------------------------------------
+// Location Constructors
+// -----------------------------------------------------------------------------
+
+/// Create an unknown location.
+pub let unknown_clause_location: fn() -> ClauseLocation = fn() -> ClauseLocation {
+    return ClauseLocation {
+        file_path: None,
+        line: 0,
+        column: 0
+    }
+}
+
+/// Create a location with just line and column.
+pub let make_clause_location: fn(i64, i64) -> ClauseLocation =
+    fn(line: i64, column: i64) -> ClauseLocation {
+        return ClauseLocation {
+            file_path: None,
+            line: line,
+            column: column
+        }
+    }
+
+/// Create a location with file path.
+pub let make_clause_location_with_file: fn(string, i64, i64) -> ClauseLocation =
+    fn(path: string, line: i64, column: i64) -> ClauseLocation {
+        return ClauseLocation {
+            file_path: Some(path),
+            line: line,
+            column: column
+        }
+    }
+
+/// Create a location from a lexer Position.
+pub let location_from_position: fn(Position) -> ClauseLocation =
+    fn(pos: Position) -> ClauseLocation {
+        return ClauseLocation {
+            file_path: None,
+            line: pos.line,
+            column: pos.column
+        }
+    }
+
+/// Check if a location is known.
+pub let is_location_known: fn(ClauseLocation) -> bool =
+    fn(loc: ClauseLocation) -> bool {
+        return loc.line > 0
+    }
+
+/// Convert ClauseLocation to string for error messages.
+pub let clause_location_to_string: fn(ClauseLocation) -> string =
+    fn(loc: ClauseLocation) -> string {
+        if loc.line == 0 {
+            return "<unknown location>"
+        }
+        var result: string = "line " + int_to_string(loc.line)
+        if loc.column > 0 {
+            result = result + ", column " + int_to_string(loc.column)
+        }
+        match loc.file_path {
+            Some(path) => {
+                result = result + " in " + path
+            }
+            None => {}
+        }
+        return result
+    }
 
 // -----------------------------------------------------------------------------
 // Constructors
@@ -36,19 +113,37 @@ pub type Clause = {
 
 /// Create a fact (clause with empty body).
 pub let make_fact: fn(Term) -> Clause = fn(head: Term) -> Clause {
-    return Clause { head: head, body: Nil }
+    return Clause { head: head, body: Nil, location: unknown_clause_location() }
 }
 
 /// Create a rule (clause with non-empty body).
 pub let make_rule: fn(Term, List[Term]) -> Clause =
     fn(head: Term, body: List[Term]) -> Clause {
-        return Clause { head: head, body: body }
+        return Clause { head: head, body: body, location: unknown_clause_location() }
     }
 
 /// Create a clause (generic constructor).
 pub let make_clause: fn(Term, List[Term]) -> Clause =
     fn(head: Term, body: List[Term]) -> Clause {
-        return Clause { head: head, body: body }
+        return Clause { head: head, body: body, location: unknown_clause_location() }
+    }
+
+/// Create a fact with source location.
+pub let make_fact_at: fn(Term, ClauseLocation) -> Clause =
+    fn(head: Term, loc: ClauseLocation) -> Clause {
+        return Clause { head: head, body: Nil, location: loc }
+    }
+
+/// Create a rule with source location.
+pub let make_rule_at: fn(Term, List[Term], ClauseLocation) -> Clause =
+    fn(head: Term, body: List[Term], loc: ClauseLocation) -> Clause {
+        return Clause { head: head, body: body, location: loc }
+    }
+
+/// Create a clause with source location.
+pub let make_clause_at: fn(Term, List[Term], ClauseLocation) -> Clause =
+    fn(head: Term, body: List[Term], loc: ClauseLocation) -> Clause {
+        return Clause { head: head, body: body, location: loc }
     }
 
 // -----------------------------------------------------------------------------
@@ -165,6 +260,7 @@ let rename_term_list: fn(List[Term], string) -> List[Term] =
 /// Rename all variables in a clause to avoid name capture during resolution.
 /// Uses a counter to generate unique suffixes like _1, _2, etc.
 /// Returns the renamed clause and the next counter value.
+/// Preserves the original clause's source location.
 ///
 /// Example:
 ///   rename_variables(parent(X, Y) :- ..., 5)
@@ -174,7 +270,11 @@ pub let rename_variables: fn(Clause, i64) -> (Clause, i64) =
         let suffix: string = "_" + int_to_string(counter)
         let new_head: Term = rename_term(clause.head, suffix)
         let new_body: List[Term] = rename_term_list(clause.body, suffix)
-        let new_clause: Clause = Clause { head: new_head, body: new_body }
+        let new_clause: Clause = Clause {
+            head: new_head,
+            body: new_body,
+            location: clause.location  // Preserve the original location
+        }
         return (new_clause, counter + 1)
     }
 
