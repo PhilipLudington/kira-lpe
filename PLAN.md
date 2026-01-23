@@ -237,9 +237,12 @@ logic/
 ├── resolve.ki
 ├── printer.ki
 ├── loader.ki
+├── input.ki              # String helpers and input processing
+├── error.ki
 ├── builtins/
 │   ├── arithmetic.ki
 │   ├── lists.ki
+│   ├── sorting.ki        # Sorting predicates (msort, sort)
 │   ├── meta.ki
 │   ├── control.ki
 │   ├── dynamic.ki
@@ -257,6 +260,10 @@ tests/
 ├── test_resolve.ki
 ├── test_parser.ki
 ├── test_builtins.ki
+├── test_lists.ki
+├── test_sorting.ki       # Sorting predicate tests
+├── test_arithmetic.ki
+├── test_meta.ki
 ├── test_dynamic.ki
 └── test_cut_negation.ki
 
@@ -308,3 +315,17 @@ examples/
 - Follow Kira naming conventions: `snake_case` for functions, `PascalCase` for types
 - Each module should have a corresponding test file
 - Prioritize correctness over performance in Phase 1
+
+## Code Organization
+
+Files are kept under ~700 lines where practical for maintainability:
+
+- **Sorting extracted**: `builtins/sorting.ki` contains msort/2, sort/2, and term comparison
+  (extracted from lists.ki which was 1045 lines, now 683 lines)
+- **Input utilities extracted**: `input.ki` contains string helpers and bracket balancing
+  (extracted from repl.ki which was 1143 lines, now 1040 lines)
+- **Test files split**: `test_sorting.ki` contains sorting tests
+  (extracted from test_lists.ki which was 1396 lines, now 1140 lines)
+
+Core modules (resolve.ki, parser.ki, lexer.ki, meta.ki) remain ~1000 lines as they are
+cohesive units where splitting would add complexity without benefit.

@@ -16,6 +16,7 @@ import logic.parser.parser
 import logic.parser.lexer
 import logic.loader
 import logic.printer
+import logic.input
 
 // -----------------------------------------------------------------------------
 // Types
@@ -1036,108 +1037,4 @@ pub effect fn main() -> IO[void] {
     std.io.println("")
 
     return repl_loop(state)
-}
-
-// -----------------------------------------------------------------------------
-// String Helper Functions
-// -----------------------------------------------------------------------------
-
-/// Trim leading and trailing whitespace from a string.
-let trim: fn(string) -> string = fn(s: string) -> string {
-    let len: i64 = string_length(s)
-    if len == 0 {
-        return s
-    }
-
-    // Find first non-whitespace
-    var start: i64 = 0
-    loop {
-        if start >= len {
-            return ""
-        }
-        let c: string = char_at(s, start)
-        if c != " " and c != "\t" and c != "\n" and c != "\r" {
-            break
-        }
-        start = start + 1
-    }
-
-    // Find last non-whitespace
-    var end: i64 = len - 1
-    loop {
-        if end < start {
-            return ""
-        }
-        let c: string = char_at(s, end)
-        if c != " " and c != "\t" and c != "\n" and c != "\r" {
-            break
-        }
-        end = end - 1
-    }
-
-    return substring(s, start, end + 1)
-}
-
-/// Get the length of a string.
-let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
-    return std.string.length(s)
-}
-
-/// Get character at position as a single-character string.
-let char_at: fn(string, i64) -> string = fn(s: string, i: i64) -> string {
-    return std.string.char_at(s, i)
-}
-
-/// Get substring from start to end (exclusive).
-let substring: fn(string, i64, i64) -> string = fn(s: string, start: i64, end: i64) -> string {
-    return std.string.substring(s, start, end)
-}
-
-/// Convert i64 to string.
-let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
-        return "0"
-    }
-
-    var result: string = ""
-    var num: i64 = n
-    var is_negative: bool = false
-
-    if num < 0 {
-        is_negative = true
-        num = -num
-    }
-
-    loop {
-        if num == 0 {
-            break
-        }
-        let digit: i64 = num mod 10
-        let char: string = digit_to_char(digit)
-        result = char + result
-        num = num / 10
-    }
-
-    if is_negative {
-        result = "-" + result
-    }
-
-    return result
-}
-
-/// Convert digit (0-9) to character string.
-let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
-    match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
-        _ => { return "?" }
-    }
 }

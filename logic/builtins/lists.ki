@@ -7,10 +7,10 @@
 // - reverse/2: Reverse a list
 // - nth0/3: Zero-indexed element access
 // - last/2: Get last element
-// - msort/2: Sort list (keeping duplicates)
-// - sort/2: Sort list (removing duplicates)
 // - select/3: Select element from list
 // - permutation/2: Generate list permutations
+//
+// Sorting predicates (msort, sort) are in sorting.ki.
 
 module logic.builtins.lists
 
@@ -18,6 +18,7 @@ import logic.term
 import logic.substitution
 import logic.unify
 import logic.builtins.control
+import logic.builtins.sorting
 
 // Goals type alias (same as in resolve.ki)
 type Goals = List[Term]
@@ -411,493 +412,6 @@ let get_last_element: fn(Term) -> Option[Term] = fn(lst: Term) -> Option[Term] {
     }
 }
 
-// -----------------------------------------------------------------------------
-// List Builtin Dispatcher
-// -----------------------------------------------------------------------------
-
-/// Try to execute a goal as a list builtin.
-/// Returns BNotBuiltin if the goal is not a list predicate.
-pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
-    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
-        let walked_goal: Term = walk(subst, goal)
-
-        match walked_goal {
-            Compound(functor, args) => {
-                match functor {
-                    "append" => {
-                        match args {
-                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
-                                return builtin_append(a1, a2, a3, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: append/3 requires exactly 3 arguments")
-                            }
-                        }
-                    }
-                    "member" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_member(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: member/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    "length" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_length(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: length/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    "reverse" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_reverse(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: reverse/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    "nth0" => {
-                        match args {
-                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
-                                return builtin_nth0(a1, a2, a3, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: nth0/3 requires exactly 3 arguments")
-                            }
-                        }
-                    }
-                    "last" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_last(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: last/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    "msort" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_msort(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: msort/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    "sort" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_sort(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: sort/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    "select" => {
-                        match args {
-                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
-                                return builtin_select(a1, a2, a3, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: select/3 requires exactly 3 arguments")
-                            }
-                        }
-                    }
-                    "permutation" => {
-                        match args {
-                            Cons(a1, Cons(a2, Nil)) => {
-                                return builtin_permutation(a1, a2, rest_goals, subst)
-                            }
-                            _ => {
-                                return BError("Arity error: permutation/2 requires exactly 2 arguments")
-                            }
-                        }
-                    }
-                    _ => {
-                        return BNotBuiltin
-                    }
-                }
-            }
-            _ => {
-                return BNotBuiltin
-            }
-        }
-    }
-
-// -----------------------------------------------------------------------------
-// Helper Functions
-// -----------------------------------------------------------------------------
-
-/// Convert a Term list to a Kira List[Term].
-let term_to_kira_list: fn(Term) -> Option[List[Term]] = fn(lst: Term) -> Option[List[Term]] {
-    var current: Term = lst
-    var result: List[Term] = Nil
-
-    // Collect elements in reverse order, then reverse
-    loop {
-        match current {
-            Atom(name) => {
-                if name == EMPTY_LIST {
-                    return Some(reverse_term_list(result))
-                }
-                return None
-            }
-            Compound(functor, args) => {
-                if functor == LIST_CONS {
-                    match args {
-                        Cons(head, Cons(tail, Nil)) => {
-                            result = Cons(head, result)
-                            current = tail
-                        }
-                        _ => {
-                            return None
-                        }
-                    }
-                } else {
-                    return None
-                }
-            }
-            Var(_) => {
-                return None
-            }
-            _ => {
-                return None
-            }
-        }
-    }
-}
-
-/// Convert a Kira List[Term] to a Term list.
-let kira_list_to_term: fn(List[Term]) -> Term = fn(elements: List[Term]) -> Term {
-    match elements {
-        Nil => {
-            return Atom(EMPTY_LIST)
-        }
-        Cons(head, tail) => {
-            let tail_term: Term = kira_list_to_term(tail)
-            return Compound(LIST_CONS, Cons(head, Cons(tail_term, Nil)))
-        }
-    }
-}
-
-/// Reverse a Kira list of terms.
-let reverse_term_list: fn(List[Term]) -> List[Term] = fn(lst: List[Term]) -> List[Term] {
-    var result: List[Term] = Nil
-    var current: List[Term] = lst
-    loop {
-        match current {
-            Nil => { break }
-            Cons(h, t) => {
-                result = Cons(h, result)
-                current = t
-            }
-        }
-    }
-    return result
-}
-
-// -----------------------------------------------------------------------------
-// Term Comparison (Standard Order)
-// -----------------------------------------------------------------------------
-
-/// Compare two terms using standard term ordering.
-/// Standard order: Var < Num < Atom < Compound
-/// Within categories:
-/// - Variables: by name (alphabetical)
-/// - Numbers: by value
-/// - Atoms: by name (alphabetical)
-/// - Compounds: by arity, then functor name, then arguments left-to-right
-///
-/// Returns: -1 if t1 < t2, 0 if t1 == t2, 1 if t1 > t2
-let compare_terms: fn(Term, Term) -> i64 = fn(t1: Term, t2: Term) -> i64 {
-    match (t1, t2) {
-        // Var vs Var: compare names
-        (Var(n1), Var(n2)) => {
-            return compare_strings(n1, n2)
-        }
-        // Var < everything else
-        (Var(_), _) => {
-            return -1
-        }
-        (_, Var(_)) => {
-            return 1
-        }
-        // Num vs Num: compare values
-        (Num(v1), Num(v2)) => {
-            if v1 < v2 {
-                return -1
-            }
-            if v1 > v2 {
-                return 1
-            }
-            return 0
-        }
-        // Num < Atom, Compound
-        (Num(_), Atom(_)) => {
-            return -1
-        }
-        (Num(_), Compound(_, _)) => {
-            return -1
-        }
-        (Atom(_), Num(_)) => {
-            return 1
-        }
-        (Compound(_, _), Num(_)) => {
-            return 1
-        }
-        // Atom vs Atom: compare names
-        (Atom(n1), Atom(n2)) => {
-            return compare_strings(n1, n2)
-        }
-        // Atom < Compound
-        (Atom(_), Compound(_, _)) => {
-            return -1
-        }
-        (Compound(_, _), Atom(_)) => {
-            return 1
-        }
-        // Compound vs Compound: compare arity, functor, then args
-        (Compound(f1, args1), Compound(f2, args2)) => {
-            // First compare arity
-            let arity1: i64 = kira_list_length(args1)
-            let arity2: i64 = kira_list_length(args2)
-            if arity1 < arity2 {
-                return -1
-            }
-            if arity1 > arity2 {
-                return 1
-            }
-            // Same arity, compare functor names
-            let functor_cmp: i64 = compare_strings(f1, f2)
-            if functor_cmp != 0 {
-                return functor_cmp
-            }
-            // Same functor, compare arguments
-            return compare_term_lists(args1, args2)
-        }
-    }
-}
-
-/// Compare two lists of terms element by element.
-let compare_term_lists: fn(List[Term], List[Term]) -> i64 =
-    fn(ts1: List[Term], ts2: List[Term]) -> i64 {
-        match (ts1, ts2) {
-            (Nil, Nil) => {
-                return 0
-            }
-            (Nil, _) => {
-                return -1
-            }
-            (_, Nil) => {
-                return 1
-            }
-            (Cons(h1, t1), Cons(h2, t2)) => {
-                let cmp: i64 = compare_terms(h1, h2)
-                if cmp != 0 {
-                    return cmp
-                }
-                return compare_term_lists(t1, t2)
-            }
-        }
-    }
-
-/// Compare two strings lexicographically.
-/// Returns -1 if s1 < s2, 0 if equal, 1 if s1 > s2.
-let compare_strings: fn(string, string) -> i64 = fn(s1: string, s2: string) -> i64 {
-    // Use built-in string comparison
-    if s1 < s2 {
-        return -1
-    }
-    if s1 > s2 {
-        return 1
-    }
-    return 0
-}
-
-/// Get length of a Kira list.
-let kira_list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
-    var current: List[Term] = lst
-    loop {
-        match current {
-            Nil => { break }
-            Cons(_, t) => {
-                count = count + 1
-                current = t
-            }
-        }
-    }
-    return count
-}
-
-// -----------------------------------------------------------------------------
-// Sorting (Merge Sort)
-// -----------------------------------------------------------------------------
-
-/// Merge sort a list of terms using standard term ordering.
-let merge_sort_terms: fn(List[Term]) -> List[Term] = fn(lst: List[Term]) -> List[Term] {
-    let len: i64 = kira_list_length(lst)
-    if len <= 1 {
-        return lst
-    }
-
-    // Split into two halves
-    let mid: i64 = len / 2
-    let (left, right): (List[Term], List[Term]) = split_at(lst, mid)
-
-    // Recursively sort both halves
-    let sorted_left: List[Term] = merge_sort_terms(left)
-    let sorted_right: List[Term] = merge_sort_terms(right)
-
-    // Merge the sorted halves
-    return merge_terms(sorted_left, sorted_right)
-}
-
-/// Split a list at a given index.
-let split_at: fn(List[Term], i64) -> (List[Term], List[Term]) =
-    fn(lst: List[Term], n: i64) -> (List[Term], List[Term]) {
-        if n <= 0 {
-            return (Nil, lst)
-        }
-        match lst {
-            Nil => {
-                return (Nil, Nil)
-            }
-            Cons(h, t) => {
-                let (left, right): (List[Term], List[Term]) = split_at(t, n - 1)
-                return (Cons(h, left), right)
-            }
-        }
-    }
-
-/// Merge two sorted lists into one sorted list.
-let merge_terms: fn(List[Term], List[Term]) -> List[Term] =
-    fn(left: List[Term], right: List[Term]) -> List[Term] {
-        match (left, right) {
-            (Nil, _) => {
-                return right
-            }
-            (_, Nil) => {
-                return left
-            }
-            (Cons(h1, t1), Cons(h2, t2)) => {
-                if compare_terms(h1, h2) <= 0 {
-                    return Cons(h1, merge_terms(t1, right))
-                } else {
-                    return Cons(h2, merge_terms(left, t2))
-                }
-            }
-        }
-    }
-
-/// Remove consecutive duplicates from a sorted list.
-let remove_consecutive_duplicates: fn(List[Term]) -> List[Term] =
-    fn(lst: List[Term]) -> List[Term] {
-        match lst {
-            Nil => {
-                return Nil
-            }
-            Cons(h, Nil) => {
-                return Cons(h, Nil)
-            }
-            Cons(h1, Cons(h2, rest)) => {
-                if term_equals(h1, h2) {
-                    // Skip the duplicate
-                    return remove_consecutive_duplicates(Cons(h2, rest))
-                } else {
-                    return Cons(h1, remove_consecutive_duplicates(Cons(h2, rest)))
-                }
-            }
-        }
-    }
-
-// -----------------------------------------------------------------------------
-// Additional List Builtins: msort, sort, select, permutation
-// -----------------------------------------------------------------------------
-
-/// msort/2 - Sort a list using merge sort (keeps duplicates).
-/// msort(List, Sorted) - Sorted is List sorted by standard term ordering.
-pub let builtin_msort: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
-    fn(lst: Term, sorted: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
-        let l: Term = walk(subst, lst)
-
-        // Convert to Kira list
-        match term_to_kira_list(l) {
-            Some(elements) => {
-                // Sort the elements
-                let sorted_elements: List[Term] = merge_sort_terms(elements)
-                let sorted_term: Term = kira_list_to_term(sorted_elements)
-
-                match unify(sorted, sorted_term, subst) {
-                    Some(new_subst) => {
-                        return BSuccess(rest_goals, new_subst)
-                    }
-                    None => {
-                        return BFailure
-                    }
-                }
-            }
-            None => {
-                match l {
-                    Var(_) => {
-                        return BError("Instantiation error in msort/2: first argument must be a ground list")
-                    }
-                    _ => {
-                        return BError("Type error in msort/2: first argument must be a proper list")
-                    }
-                }
-            }
-        }
-    }
-
-/// sort/2 - Sort a list and remove duplicates.
-/// sort(List, Sorted) - Sorted is List sorted with duplicates removed.
-pub let builtin_sort: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
-    fn(lst: Term, sorted: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
-        let l: Term = walk(subst, lst)
-
-        // Convert to Kira list
-        match term_to_kira_list(l) {
-            Some(elements) => {
-                // Sort the elements
-                let sorted_elements: List[Term] = merge_sort_terms(elements)
-                // Remove duplicates
-                let unique_elements: List[Term] = remove_consecutive_duplicates(sorted_elements)
-                let sorted_term: Term = kira_list_to_term(unique_elements)
-
-                match unify(sorted, sorted_term, subst) {
-                    Some(new_subst) => {
-                        return BSuccess(rest_goals, new_subst)
-                    }
-                    None => {
-                        return BFailure
-                    }
-                }
-            }
-            None => {
-                match l {
-                    Var(_) => {
-                        return BError("Instantiation error in sort/2: first argument must be a ground list")
-                    }
-                    _ => {
-                        return BError("Type error in sort/2: first argument must be a proper list")
-                    }
-                }
-            }
-        }
-    }
-
 /// select/3 - Select an element from a list.
 /// select(Elem, List, Rest) - Elem is an element of List, Rest is List without Elem.
 ///
@@ -1040,6 +554,130 @@ pub let builtin_permutation: fn(Term, Term, Goals, Substitution) -> BuiltinResul
             }
             _ => {
                 return BError("Type error in permutation/2: first argument must be a list")
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// List Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a list builtin.
+/// Returns BNotBuiltin if the goal is not a list predicate.
+pub let try_list_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            Compound(functor, args) => {
+                match functor {
+                    "append" => {
+                        match args {
+                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
+                                return builtin_append(a1, a2, a3, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: append/3 requires exactly 3 arguments")
+                            }
+                        }
+                    }
+                    "member" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_member(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: member/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "length" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_length(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: length/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "reverse" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_reverse(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: reverse/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "nth0" => {
+                        match args {
+                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
+                                return builtin_nth0(a1, a2, a3, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: nth0/3 requires exactly 3 arguments")
+                            }
+                        }
+                    }
+                    "last" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_last(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: last/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "msort" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_msort(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: msort/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "sort" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_sort(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: sort/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    "select" => {
+                        match args {
+                            Cons(a1, Cons(a2, Cons(a3, Nil))) => {
+                                return builtin_select(a1, a2, a3, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: select/3 requires exactly 3 arguments")
+                            }
+                        }
+                    }
+                    "permutation" => {
+                        match args {
+                            Cons(a1, Cons(a2, Nil)) => {
+                                return builtin_permutation(a1, a2, rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("Arity error: permutation/2 requires exactly 2 arguments")
+                            }
+                        }
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+            _ => {
+                return BNotBuiltin
             }
         }
     }

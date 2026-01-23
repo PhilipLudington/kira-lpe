@@ -1,0 +1,391 @@
+// tests/test_sorting.ki - Tests for Sorting Builtins
+//
+// Tests cover: msort/2, sort/2
+
+module tests.test_sorting
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+import logic.builtins.sorting
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create an empty program for testing builtins only.
+let empty_prog: fn() -> Program = fn() -> Program {
+    return empty_program()
+}
+
+/// Create a list term from integers.
+let int_list: fn(List[i64]) -> Term = fn(nums: List[i64]) -> Term {
+    match nums {
+        Nil => {
+            return Atom(EMPTY_LIST)
+        }
+        Cons(n, rest) => {
+            let rest_term: Term = int_list(rest)
+            return Compound(LIST_CONS, Cons(Num(n), Cons(rest_term, Nil)))
+        }
+    }
+}
+
+/// Create a list term from atoms.
+let atom_list: fn(List[string]) -> Term = fn(names: List[string]) -> Term {
+    match names {
+        Nil => {
+            return Atom(EMPTY_LIST)
+        }
+        Cons(name, rest) => {
+            let rest_term: Term = atom_list(rest)
+            return Compound(LIST_CONS, Cons(Atom(name), Cons(rest_term, Nil)))
+        }
+    }
+}
+
+// =============================================================================
+// Tests for msort/2
+// =============================================================================
+
+let test_msort_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([], X)
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("msort", Cons(empty, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, empty), "msort([], X) should give X = []")
+        }
+        _ => { assert(false, "msort([], X) should succeed") }
+    }
+    return
+}
+
+let test_msort_single: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([1], X)
+    let list: Term = int_list(Cons(1, Nil))
+    let query: Goals = Cons(
+        Compound("msort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, list), "msort([1], X) should give X = [1]")
+        }
+        _ => { assert(false, "msort([1], X) should succeed") }
+    }
+    return
+}
+
+let test_msort_already_sorted: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([1, 2, 3], X)
+    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("msort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, list), "msort([1,2,3], X) should give X = [1,2,3]")
+        }
+        _ => { assert(false, "msort([1,2,3], X) should succeed") }
+    }
+    return
+}
+
+let test_msort_reverse_order: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([3, 2, 1], X)
+    let list: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+    let query: Goals = Cons(
+        Compound("msort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+            assert(term_equals(x_val, expected), "msort([3,2,1], X) should give X = [1,2,3]")
+        }
+        _ => { assert(false, "msort([3,2,1], X) should succeed") }
+    }
+    return
+}
+
+let test_msort_with_duplicates: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([3, 1, 2, 1, 3], X)
+    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Cons(3, Nil))))))
+    let query: Goals = Cons(
+        Compound("msort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            // msort keeps duplicates
+            let expected: Term = int_list(Cons(1, Cons(1, Cons(2, Cons(3, Cons(3, Nil))))))
+            assert(term_equals(x_val, expected), "msort([3,1,2,1,3], X) should give X = [1,1,2,3,3]")
+        }
+        _ => { assert(false, "msort([3,1,2,1,3], X) should succeed") }
+    }
+    return
+}
+
+let test_msort_atoms: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([c, a, b], X)
+    let list: Term = atom_list(Cons("c", Cons("a", Cons("b", Nil))))
+    let query: Goals = Cons(
+        Compound("msort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let expected: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
+            assert(term_equals(x_val, expected), "msort([c,a,b], X) should give X = [a,b,c]")
+        }
+        _ => { assert(false, "msort([c,a,b], X) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for sort/2
+// =============================================================================
+
+let test_sort_empty: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: sort([], X)
+    let empty: Term = Atom(EMPTY_LIST)
+    let query: Goals = Cons(
+        Compound("sort", Cons(empty, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            assert(term_equals(x_val, empty), "sort([], X) should give X = []")
+        }
+        _ => { assert(false, "sort([], X) should succeed") }
+    }
+    return
+}
+
+let test_sort_removes_duplicates: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: sort([3, 1, 2, 1, 3], X)
+    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Cons(3, Nil))))))
+    let query: Goals = Cons(
+        Compound("sort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            // sort removes duplicates
+            let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+            assert(term_equals(x_val, expected), "sort([3,1,2,1,3], X) should give X = [1,2,3]")
+        }
+        _ => { assert(false, "sort([3,1,2,1,3], X) should succeed") }
+    }
+    return
+}
+
+let test_sort_all_same: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: sort([1, 1, 1], X)
+    let list: Term = int_list(Cons(1, Cons(1, Cons(1, Nil))))
+    let query: Goals = Cons(
+        Compound("sort", Cons(list, Cons(Var("X"), Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let expected: Term = int_list(Cons(1, Nil))
+            assert(term_equals(x_val, expected), "sort([1,1,1], X) should give X = [1]")
+        }
+        _ => { assert(false, "sort([1,1,1], X) should succeed") }
+    }
+    return
+}
+
+let test_sort_verify: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: sort([2, 1, 3], [1, 2, 3])
+    let list: Term = int_list(Cons(2, Cons(1, Cons(3, Nil))))
+    let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let query: Goals = Cons(
+        Compound("sort", Cons(list, Cons(expected, Nil))),
+        Nil
+    )
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(_) => { return }
+        _ => { assert(false, "sort([2,1,3], [1,2,3]) should succeed") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for term comparison
+// =============================================================================
+
+let test_compare_terms_nums: fn() -> void = fn() -> void {
+    // 1 < 2
+    assert(compare_terms(Num(1), Num(2)) == -1, "1 should be less than 2")
+    // 2 > 1
+    assert(compare_terms(Num(2), Num(1)) == 1, "2 should be greater than 1")
+    // 1 == 1
+    assert(compare_terms(Num(1), Num(1)) == 0, "1 should equal 1")
+    return
+}
+
+let test_compare_terms_atoms: fn() -> void = fn() -> void {
+    // a < b
+    assert(compare_terms(Atom("a"), Atom("b")) == -1, "a should be less than b")
+    // b > a
+    assert(compare_terms(Atom("b"), Atom("a")) == 1, "b should be greater than a")
+    // a == a
+    assert(compare_terms(Atom("a"), Atom("a")) == 0, "a should equal a")
+    return
+}
+
+let test_compare_terms_order: fn() -> void = fn() -> void {
+    // Standard order: Var < Num < Atom < Compound
+    // Num < Atom
+    assert(compare_terms(Num(100), Atom("a")) == -1, "Num should be less than Atom")
+    // Atom < Compound
+    let compound: Term = Compound("f", Cons(Num(1), Nil))
+    assert(compare_terms(Atom("z"), compound) == -1, "Atom should be less than Compound")
+    return
+}
+
+// =============================================================================
+// Integration Tests for Sorting
+// =============================================================================
+
+let test_sort_then_reverse: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: sort([3, 1, 2], X), reverse(X, Y)
+    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Nil))))
+    let g1: Term = Compound("sort", Cons(list, Cons(Var("X"), Nil)))
+    let g2: Term = Compound("reverse", Cons(Var("X"), Cons(Var("Y"), Nil)))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let y_val: Term = apply(subst, Var("Y"))
+            let expected_x: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+            let expected_y: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+            assert(term_equals(x_val, expected_x), "X should be [1,2,3]")
+            assert(term_equals(y_val, expected_y), "Y should be [3,2,1]")
+        }
+        _ => { assert(false, "sort + reverse query should succeed") }
+    }
+    return
+}
+
+let test_msort_then_length: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: msort([3, 1, 2, 1], X), length(X, N)
+    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Nil)))))
+    let g1: Term = Compound("msort", Cons(list, Cons(Var("X"), Nil)))
+    let g2: Term = Compound("length", Cons(Var("X"), Cons(Var("N"), Nil)))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let n_val: Term = apply(subst, Var("N"))
+            // msort keeps duplicates, so length should be 4
+            assert(term_equals(n_val, Num(4)), "N should be 4 (msort keeps duplicates)")
+        }
+        _ => { assert(false, "msort + length query should succeed") }
+    }
+    return
+}
+
+let test_sort_then_length: fn() -> void = fn() -> void {
+    let prog: Program = empty_prog()
+
+    // Query: sort([3, 1, 2, 1], X), length(X, N)
+    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Nil)))))
+    let g1: Term = Compound("sort", Cons(list, Cons(Var("X"), Nil)))
+    let g2: Term = Compound("length", Cons(Var("X"), Cons(Var("N"), Nil)))
+    let query: Goals = Cons(g1, Cons(g2, Nil))
+
+    let result: QueryResult = prove(prog, query)
+
+    match result {
+        Success(subst) => {
+            let x_val: Term = apply(subst, Var("X"))
+            let n_val: Term = apply(subst, Var("N"))
+            // sort removes duplicates, so length should be 3
+            assert(term_equals(n_val, Num(3)), "N should be 3 (sort removes duplicates)")
+        }
+        _ => { assert(false, "sort + length query should succeed") }
+    }
+    return
+}

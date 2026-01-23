@@ -1,0 +1,320 @@
+// logic/input.ki - Input Processing and String Helpers
+//
+// This module provides utilities for input processing in the REPL:
+// - String manipulation (trim, substring, etc.)
+// - Multi-line input handling with bracket balancing
+// - Number parsing
+
+module logic.input
+
+// -----------------------------------------------------------------------------
+// String Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Trim leading and trailing whitespace from a string.
+pub let trim: fn(string) -> string = fn(s: string) -> string {
+    let len: i64 = string_length(s)
+    if len == 0 {
+        return s
+    }
+
+    // Find first non-whitespace
+    var start: i64 = 0
+    loop {
+        if start >= len {
+            return ""
+        }
+        let c: string = char_at(s, start)
+        if c != " " and c != "\t" and c != "\n" and c != "\r" {
+            break
+        }
+        start = start + 1
+    }
+
+    // Find last non-whitespace
+    var end: i64 = len - 1
+    loop {
+        if end < start {
+            return ""
+        }
+        let c: string = char_at(s, end)
+        if c != " " and c != "\t" and c != "\n" and c != "\r" {
+            break
+        }
+        end = end - 1
+    }
+
+    return substring(s, start, end + 1)
+}
+
+/// Get the length of a string.
+pub let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
+    return std.string.length(s)
+}
+
+/// Get character at position as a single-character string.
+pub let char_at: fn(string, i64) -> string = fn(s: string, i: i64) -> string {
+    return std.string.char_at(s, i)
+}
+
+/// Get substring from start to end (exclusive).
+pub let substring: fn(string, i64, i64) -> string = fn(s: string, start: i64, end: i64) -> string {
+    return std.string.substring(s, start, end)
+}
+
+/// Convert i64 to string.
+pub let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+
+    loop {
+        if num == 0 {
+            break
+        }
+        let digit: i64 = num mod 10
+        let char: string = digit_to_char(digit)
+        result = char + result
+        num = num / 10
+    }
+
+    if is_negative {
+        result = "-" + result
+    }
+
+    return result
+}
+
+/// Convert digit (0-9) to character string.
+pub let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+    match d {
+        0 => { return "0" }
+        1 => { return "1" }
+        2 => { return "2" }
+        3 => { return "3" }
+        4 => { return "4" }
+        5 => { return "5" }
+        6 => { return "6" }
+        7 => { return "7" }
+        8 => { return "8" }
+        9 => { return "9" }
+        _ => { return "?" }
+    }
+}
+
+/// Convert a digit character to its integer value.
+pub let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
+    if c == "0" { return Some(0) }
+    if c == "1" { return Some(1) }
+    if c == "2" { return Some(2) }
+    if c == "3" { return Some(3) }
+    if c == "4" { return Some(4) }
+    if c == "5" { return Some(5) }
+    if c == "6" { return Some(6) }
+    if c == "7" { return Some(7) }
+    if c == "8" { return Some(8) }
+    if c == "9" { return Some(9) }
+    return None
+}
+
+/// Parse a string as a non-negative integer.
+pub let parse_positive_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
+    let len: i64 = string_length(s)
+    if len == 0 {
+        return None
+    }
+
+    var result: i64 = 0
+    var i: i64 = 0
+    loop {
+        if i >= len {
+            break
+        }
+        let c: string = char_at(s, i)
+        match char_to_digit(c) {
+            Some(d) => {
+                result = result * 10 + d
+            }
+            None => {
+                return None
+            }
+        }
+        i = i + 1
+    }
+
+    return Some(result)
+}
+
+// -----------------------------------------------------------------------------
+// Bracket Balancing
+// -----------------------------------------------------------------------------
+
+/// Check if all brackets are balanced in the input.
+/// Considers: (), [], {}
+/// Also handles quoted strings where brackets don't count.
+pub let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
+    let len: i64 = string_length(input)
+    var paren_depth: i64 = 0
+    var bracket_depth: i64 = 0
+    var brace_depth: i64 = 0
+    var in_single_quote: bool = false
+    var in_double_quote: bool = false
+    var i: i64 = 0
+
+    loop {
+        if i >= len {
+            break
+        }
+        let c: string = char_at(input, i)
+
+        // Handle escape sequences in quotes
+        if (in_single_quote or in_double_quote) and c == "\\" and i + 1 < len {
+            i = i + 2  // Skip escaped character
+            continue
+        }
+
+        // Toggle quote states
+        if c == "'" and not in_double_quote {
+            in_single_quote = not in_single_quote
+            i = i + 1
+            continue
+        }
+        if c == "\"" and not in_single_quote {
+            in_double_quote = not in_double_quote
+            i = i + 1
+            continue
+        }
+
+        // Count brackets only outside quotes
+        if not in_single_quote and not in_double_quote {
+            if c == "(" {
+                paren_depth = paren_depth + 1
+            }
+            if c == ")" {
+                paren_depth = paren_depth - 1
+            }
+            if c == "[" {
+                bracket_depth = bracket_depth + 1
+            }
+            if c == "]" {
+                bracket_depth = bracket_depth - 1
+            }
+            if c == "{" {
+                brace_depth = brace_depth + 1
+            }
+            if c == "}" {
+                brace_depth = brace_depth - 1
+            }
+        }
+
+        i = i + 1
+    }
+
+    // Balanced if all depths are zero and not in a quote
+    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0
+        and not in_single_quote and not in_double_quote
+}
+
+// -----------------------------------------------------------------------------
+// Multi-line Input Helpers
+// -----------------------------------------------------------------------------
+
+/// Check if input is a special command that is always complete.
+pub let is_special_command: fn(string) -> bool = fn(input: string) -> bool {
+    if input == "halt." or input == "halt" {
+        return true
+    }
+    if input == "listing." or input == "listing" {
+        return true
+    }
+    if input == "help." or input == "help" {
+        return true
+    }
+    if input == ";" {
+        return true
+    }
+    if string_length(input) == 0 {
+        return true
+    }
+    // Check for listing(pred/N) pattern
+    if string_length(input) >= 8 and substring(input, 0, 8) == "listing(" {
+        return true
+    }
+    return false
+}
+
+/// Check if input is complete and doesn't need more lines.
+pub let is_complete_input: fn(string) -> bool = fn(input: string) -> bool {
+    // Special commands are always complete
+    if is_special_command(input) {
+        return true
+    }
+    // Consult syntax [filename] is complete when balanced
+    if string_length(input) > 0 and char_at(input, 0) == "[" {
+        return brackets_balanced(input)
+    }
+    return false
+}
+
+/// Check if input needs continuation (more lines).
+pub let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
+    let len: i64 = string_length(input)
+
+    // Empty input doesn't need continuation
+    if len == 0 {
+        return false
+    }
+
+    // Check for unbalanced brackets
+    if not brackets_balanced(input) {
+        return true
+    }
+
+    // Check if input ends with a period (indicating completion)
+    // Skip trailing whitespace to find the last significant char
+    var i: i64 = len - 1
+    loop {
+        if i < 0 {
+            break
+        }
+        let c: string = char_at(input, i)
+        if c != " " and c != "\t" and c != "\n" and c != "\r" {
+            if c == "." {
+                return false  // Ends with period, complete
+            }
+            break
+        }
+        i = i - 1
+    }
+
+    // Doesn't end with period, needs continuation
+    return true
+}
+
+/// Ensure input ends with a dot (for parser compatibility).
+pub let ensure_trailing_dot: fn(string) -> string = fn(input: string) -> string {
+    let len: i64 = string_length(input)
+    if len == 0 {
+        return "."
+    }
+    if char_at(input, len - 1) == "." {
+        return input
+    }
+    return input + "."
+}
+
+/// Normalize a file path (for consult command).
+pub let normalize_path: fn(string) -> string = fn(path: string) -> string {
+    // For now, just return the path as-is
+    // Could add .pl extension if missing, resolve relative paths, etc.
+    return path
+}
