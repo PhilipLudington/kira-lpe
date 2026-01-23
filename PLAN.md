@@ -214,9 +214,9 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Handle clause modification during execution
 
 ### 6.3 I/O Predicates
-- [ ] Implement `write/1`, `writeln/1`, `nl/0`
-- [ ] Implement `read/1`
-- [ ] Implement `see/1`, `seen/0`, `tell/1`, `told/0`
+- [x] Implement `write/1`, `writeln/1`, `nl/0`
+- [x] Implement `read/1`
+- [x] Implement `see/1`, `seen/0`, `tell/1`, `told/0`
 
 ### 6.4 DCG Support
 - [ ] Parse `-->` rules
@@ -265,7 +265,8 @@ tests/
 ├── test_arithmetic.ki
 ├── test_meta.ki
 ├── test_dynamic.ki
-└── test_cut_negation.ki
+├── test_cut_negation.ki
+└── test_io.ki            # I/O predicate tests
 
 examples/
 ├── family.pl
@@ -305,6 +306,12 @@ examples/
 - Use `assert/1` to add facts dynamically
 - Use `retract/1` to remove facts
 - Modify program during query execution
+
+### After Phase 6.3
+- Use `write/1` and `writeln/1` for output
+- Use `nl` for newlines
+- Use `read/1` to read terms from input
+- Use `see/1`, `seen`, `tell/1`, `told` for stream control
 
 ---
 

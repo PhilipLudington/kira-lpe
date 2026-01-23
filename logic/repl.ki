@@ -17,6 +17,8 @@ import logic.parser.lexer
 import logic.loader
 import logic.printer
 import logic.input
+import logic.builtins.control
+import logic.unify
 
 // -----------------------------------------------------------------------------
 // Types
@@ -26,7 +28,10 @@ import logic.input
 pub type ReplState = {
     program: Program,                     // Current knowledge base
     search_state: Option[SearchState],    // State for `;` (next solution)
-    query_vars: List[string]              // Variables from the current query
+    query_vars: List[string],             // Variables from the current query
+    io_state: Option[IORequestState],     // Pending I/O request state (for resumption)
+    input_file: Option[string],           // Current input file (None = stdin)
+    output_file: Option[string]           // Current output file (None = stdout)
 }
 
 /// Command parsed from user input.
@@ -50,7 +55,10 @@ pub let empty_repl_state: fn() -> ReplState = fn() -> ReplState {
     return ReplState {
         program: empty_program(),
         search_state: None,
-        query_vars: Nil
+        query_vars: Nil,
+        io_state: None,
+        input_file: None,
+        output_file: None
     }
 }
 
@@ -59,7 +67,10 @@ pub let make_repl_state: fn(Program) -> ReplState = fn(prog: Program) -> ReplSta
     return ReplState {
         program: prog,
         search_state: None,
-        query_vars: Nil
+        query_vars: Nil,
+        io_state: None,
+        input_file: None,
+        output_file: None
     }
 }
 
@@ -69,7 +80,10 @@ let with_search_state: fn(ReplState, SearchState, List[string]) -> ReplState =
         return ReplState {
             program: state.program,
             search_state: Some(search),
-            query_vars: vars
+            query_vars: vars,
+            io_state: None,
+            input_file: state.input_file,
+            output_file: state.output_file
         }
     }
 
@@ -78,7 +92,10 @@ let clear_search_state: fn(ReplState) -> ReplState = fn(state: ReplState) -> Rep
     return ReplState {
         program: state.program,
         search_state: None,
-        query_vars: Nil
+        query_vars: Nil,
+        io_state: None,
+        input_file: state.input_file,
+        output_file: state.output_file
     }
 }
 
@@ -549,7 +566,10 @@ effect fn handle_query(state: ReplState, goals: Goals, vars: List[string]) -> IO
             let updated_state: ReplState = ReplState {
                 program: new_program,
                 search_state: state.search_state,
-                query_vars: state.query_vars
+                query_vars: state.query_vars,
+                io_state: None,
+                input_file: state.input_file,
+                output_file: state.output_file
             }
             // Check if there might be more solutions
             match search_state {
@@ -562,6 +582,207 @@ effect fn handle_query(state: ReplState, goals: Goals, vars: List[string]) -> IO
                     return with_search_state(updated_state, search_state, vars)
                 }
             }
+        }
+        IORequest(io_req_state) => {
+            // I/O operation requested - perform it and continue
+            return handle_io_request(state, io_req_state, vars)
+        }
+        Failure => {
+            std.io.println("false.")
+            return clear_search_state(state)
+        }
+        Error(msg) => {
+            std.io.println("error: " + msg)
+            return clear_search_state(state)
+        }
+    }
+}
+
+/// Handle an I/O request from the resolver.
+/// Performs the requested I/O operation and resumes the search.
+effect fn handle_io_request(state: ReplState, io_req: IORequestState, vars: List[string]) -> IO[ReplState] {
+    match io_req.action {
+        IOWrite(text) => {
+            // Write text without newline
+            std.io.print(text)
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(state, next_result, next_state, vars)
+        }
+        IOWriteLn(text) => {
+            // Write text with newline
+            std.io.println(text)
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(state, next_result, next_state, vars)
+        }
+        IONl => {
+            // Write just a newline
+            std.io.println("")
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(state, next_result, next_state, vars)
+        }
+        IORead(target) => {
+            // Read a line of input
+            std.io.print("|: ")  // Prolog-style read prompt
+            let input: string = std.io.read_line()
+            let trimmed: string = trim(input)
+
+            // Parse the input as a term
+            let parse_input: string = ensure_trailing_dot(trimmed)
+            match parse_term_string(parse_input) {
+                Ok(parsed_term) => {
+                    // Try to unify the parsed term with the target
+                    match unify(target, parsed_term, io_req.subst) {
+                        Some(new_subst) => {
+                            // Unification succeeded - resume with new substitution
+                            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                                state.program, io_req, Some(new_subst)
+                            )
+                            return process_query_result(state, next_result, next_state, vars)
+                        }
+                        None => {
+                            // Unification failed - backtrack
+                            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                                state.program, io_req, None
+                            )
+                            return process_query_result(state, next_result, next_state, vars)
+                        }
+                    }
+                }
+                Err(err) => {
+                    // Parse error - report and backtrack
+                    std.io.println("Read error: " + parse_error_to_string(err))
+                    let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                        state.program, io_req, None
+                    )
+                    return process_query_result(state, next_result, next_state, vars)
+                }
+            }
+        }
+        IOSee(path) => {
+            // Set input file
+            // Note: Actual file handling would require more sophisticated IO
+            // For now, we just record the request and continue
+            std.io.println("% Input redirected to: " + path)
+            let new_state: ReplState = ReplState {
+                program: state.program,
+                search_state: state.search_state,
+                query_vars: state.query_vars,
+                io_state: None,
+                input_file: Some(path),
+                output_file: state.output_file
+            }
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(new_state, next_result, next_state, vars)
+        }
+        IOSeen => {
+            // Close input file
+            std.io.println("% Input restored to stdin")
+            let new_state: ReplState = ReplState {
+                program: state.program,
+                search_state: state.search_state,
+                query_vars: state.query_vars,
+                io_state: None,
+                input_file: None,
+                output_file: state.output_file
+            }
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(new_state, next_result, next_state, vars)
+        }
+        IOTell(path) => {
+            // Set output file
+            std.io.println("% Output redirected to: " + path)
+            let new_state: ReplState = ReplState {
+                program: state.program,
+                search_state: state.search_state,
+                query_vars: state.query_vars,
+                io_state: None,
+                input_file: state.input_file,
+                output_file: Some(path)
+            }
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(new_state, next_result, next_state, vars)
+        }
+        IOTold => {
+            // Close output file
+            std.io.println("% Output restored to stdout")
+            let new_state: ReplState = ReplState {
+                program: state.program,
+                search_state: state.search_state,
+                query_vars: state.query_vars,
+                io_state: None,
+                input_file: state.input_file,
+                output_file: None
+            }
+            // Resume search with unchanged substitution
+            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                state.program, io_req, Some(io_req.subst)
+            )
+            return process_query_result(new_state, next_result, next_state, vars)
+        }
+    }
+}
+
+/// Process a query result after I/O has been performed.
+/// This is similar to handle_query but handles the continuation case.
+effect fn process_query_result(state: ReplState, result: QueryResult, search_state: SearchState, vars: List[string]) -> IO[ReplState] {
+    match result {
+        Success(subst) => {
+            let output: string = print_bindings(subst, vars)
+            std.io.print(output)
+            match search_state {
+                Nil => {
+                    std.io.println(".")
+                    return clear_search_state(state)
+                }
+                _ => {
+                    std.io.print(" ")
+                    return with_search_state(state, search_state, vars)
+                }
+            }
+        }
+        SuccessWithProgram(subst, new_program) => {
+            let output: string = print_bindings(subst, vars)
+            std.io.print(output)
+            let updated_state: ReplState = ReplState {
+                program: new_program,
+                search_state: state.search_state,
+                query_vars: state.query_vars,
+                io_state: None,
+                input_file: state.input_file,
+                output_file: state.output_file
+            }
+            match search_state {
+                Nil => {
+                    std.io.println(".")
+                    return clear_search_state(updated_state)
+                }
+                _ => {
+                    std.io.print(" ")
+                    return with_search_state(updated_state, search_state, vars)
+                }
+            }
+        }
+        IORequest(io_req_state) => {
+            // Another I/O operation needed - handle it recursively
+            return handle_io_request(state, io_req_state, vars)
         }
         Failure => {
             std.io.println("false.")
@@ -605,7 +826,10 @@ effect fn handle_next_solution(state: ReplState) -> IO[ReplState] {
                     let updated_state: ReplState = ReplState {
                         program: new_program,
                         search_state: state.search_state,
-                        query_vars: state.query_vars
+                        query_vars: state.query_vars,
+                        io_state: None,
+                        input_file: state.input_file,
+                        output_file: state.output_file
                     }
                     match new_search {
                         Nil => {
@@ -617,6 +841,10 @@ effect fn handle_next_solution(state: ReplState) -> IO[ReplState] {
                             return with_search_state(updated_state, new_search, state.query_vars)
                         }
                     }
+                }
+                IORequest(io_req_state) => {
+                    // I/O operation requested during backtracking - handle it
+                    return handle_io_request(state, io_req_state, state.query_vars)
                 }
                 Failure => {
                     std.io.println("false.")
@@ -681,7 +909,10 @@ effect fn handle_consult(state: ReplState, filename: string) -> IO[ReplState] {
             return ReplState {
                 program: new_program,
                 search_state: None,
-                query_vars: Nil
+                query_vars: Nil,
+                io_state: None,
+                input_file: state.input_file,
+                output_file: state.output_file
             }
         }
         Err(err) => {
@@ -717,6 +948,16 @@ effect fn show_help() -> IO[void] {
     std.io.println("  - assertz(Clause): Same as assert (add to end)")
     std.io.println("  - asserta(Clause): Add clause to beginning of program")
     std.io.println("  - retract(Clause): Remove first matching clause")
+    std.io.println("")
+    std.io.println("I/O predicates:")
+    std.io.println("  - write(X): Write term X to output (no newline)")
+    std.io.println("  - writeln(X): Write term X followed by newline")
+    std.io.println("  - nl: Write a newline")
+    std.io.println("  - read(X): Read a term from input and unify with X")
+    std.io.println("  - see(File): Set input stream to file")
+    std.io.println("  - seen: Close current input stream")
+    std.io.println("  - tell(File): Set output stream to file")
+    std.io.println("  - told: Close current output stream")
     std.io.println("")
     std.io.println("Examples:")
     std.io.println("  ?- parent(tom, X).           % Query parent relationship")

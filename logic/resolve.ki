@@ -82,6 +82,18 @@ pub type QueryResult =
     | SuccessWithProgram(Substitution, Program) // Success with modified program (for assert/retract)
     | Failure                                  // No (more) solutions exist
     | Error(string)                            // An error occurred
+    | IORequest(IORequestState)                // I/O operation needed - REPL must perform it and resume
+
+/// State saved when an I/O request is made.
+/// The REPL performs the I/O, then calls resume_after_io to continue search.
+pub type IORequestState = {
+    subst: Substitution,       // Current substitution
+    action: IOAction,          // The I/O action to perform
+    var_counter: i64,          // Variable counter for renaming
+    goal_stack: GoalStack,     // Current goal stack for error reporting
+    remaining_goals: Goals,    // Goals to continue with after I/O completes
+    rest_state: SearchState    // Rest of the search state for backtracking
+}
 
 /// Result with full error context (for enhanced error reporting).
 pub type QueryResultWithContext =
@@ -396,6 +408,19 @@ let search: fn(Program, SearchState) -> (QueryResult, SearchState) =
                                 let (result, final_state): (QueryResult, SearchState) = search(modified_program, Cons(new_cp, alt_state))
                                 // Wrap result to indicate program was modified
                                 return wrap_result_with_program(result, modified_program, final_state)
+                            }
+                            BIO(new_goals, new_subst, action) => {
+                                // I/O operation requested - return control to the REPL
+                                // The REPL will perform the I/O and call resume_after_io
+                                let io_state: IORequestState = IORequestState {
+                                    subst: new_subst,
+                                    action: action,
+                                    var_counter: cp.var_counter,
+                                    goal_stack: new_stack,
+                                    remaining_goals: new_goals,
+                                    rest_state: rest_state
+                                }
+                                return (IORequest(io_state), Nil)
                             }
                             BNotBuiltin => {
                                 // Try dynamic builtins (assert/retract)
@@ -815,6 +840,9 @@ pub let result_to_string: fn(QueryResult) -> string = fn(result: QueryResult) ->
         Error(msg) => {
             return "error: " + msg
         }
+        IORequest(_) => {
+            return "(I/O request pending)"
+        }
     }
 }
 
@@ -1067,4 +1095,53 @@ let reverse_subst_list: fn(List[Substitution]) -> List[Substitution] =
             }
         }
         return result
+    }
+
+// -----------------------------------------------------------------------------
+// I/O Resumption
+// -----------------------------------------------------------------------------
+
+/// Resume search after an I/O operation has been performed.
+///
+/// This function is called by the REPL after it has performed the I/O action
+/// requested by an IORequest result. The REPL passes:
+/// - The current program (may have been modified)
+/// - The saved I/O request state
+/// - An updated substitution (for read/1 where input was parsed and unified)
+///
+/// For output operations (write, writeln, nl), the substitution is unchanged.
+/// For read/1, the REPL parses the input, unifies it with the target term,
+/// and passes the resulting substitution. If unification fails, the REPL
+/// should call this function with None for the substitution to trigger backtracking.
+///
+/// Returns the next query result and updated search state.
+pub let resume_after_io: fn(Program, IORequestState, Option[Substitution]) -> (QueryResult, SearchState) =
+    fn(program: Program, io_state: IORequestState, result_subst: Option[Substitution]) -> (QueryResult, SearchState) {
+        match result_subst {
+            None => {
+                // I/O operation failed (e.g., read parse error or unification failure)
+                // Backtrack to the rest of the search state
+                return search(program, io_state.rest_state)
+            }
+            Some(new_subst) => {
+                // I/O operation succeeded - continue with remaining goals
+                let new_cp: ChoicePoint = ChoicePoint {
+                    goals: io_state.remaining_goals,
+                    subst: new_subst,
+                    remaining_clauses: Nil,
+                    var_counter: io_state.var_counter,
+                    goal_stack: io_state.goal_stack,
+                    is_cut_barrier: false
+                }
+                return search(program, Cons(new_cp, io_state.rest_state))
+            }
+        }
+    }
+
+/// Resume search for backtracking after an I/O operation.
+/// This is used when the user requests more solutions after an IORequest.
+pub let resume_after_io_backtrack: fn(Program, IORequestState) -> (QueryResult, SearchState) =
+    fn(program: Program, io_state: IORequestState) -> (QueryResult, SearchState) {
+        // Backtrack by continuing from rest_state
+        return search(program, io_state.rest_state)
     }

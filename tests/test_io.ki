@@ -1,0 +1,582 @@
+// tests/test_io.ki - Tests for I/O Built-in Predicates
+//
+// Tests cover:
+// - write/1, writeln/1, nl/0: Output predicates
+// - read/1: Input predicate (BIO result generation)
+// - see/1, seen/0, tell/1, told/0: Stream control predicates
+// - Error handling for invalid arguments
+
+module tests.test_io
+
+import logic.term
+import logic.substitution
+import logic.unify
+import logic.clause
+import logic.program
+import logic.resolve
+import logic.builtins.control
+import logic.builtins.io
+import logic.printer
+
+// -----------------------------------------------------------------------------
+// Test Helpers
+// -----------------------------------------------------------------------------
+
+/// Create an empty program for testing builtins only.
+let empty_prog: fn() -> Program = fn() -> Program {
+    return empty_program()
+}
+
+/// Check if a builtin result is a BIO result.
+let is_bio_result: fn(BuiltinResult) -> bool = fn(result: BuiltinResult) -> bool {
+    match result {
+        BIO(_, _, _) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Extract IOAction from BIO result.
+let get_io_action: fn(BuiltinResult) -> Option[IOAction] = fn(result: BuiltinResult) -> Option[IOAction] {
+    match result {
+        BIO(_, _, action) => { return Some(action) }
+        _ => { return None }
+    }
+}
+
+/// Check if IOAction is IOWrite with expected text.
+let is_io_write: fn(IOAction, string) -> bool = fn(action: IOAction, expected: string) -> bool {
+    match action {
+        IOWrite(text) => { return text == expected }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IOWriteLn with expected text.
+let is_io_writeln: fn(IOAction, string) -> bool = fn(action: IOAction, expected: string) -> bool {
+    match action {
+        IOWriteLn(text) => { return text == expected }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IONl.
+let is_io_nl: fn(IOAction) -> bool = fn(action: IOAction) -> bool {
+    match action {
+        IONl => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IORead.
+let is_io_read: fn(IOAction) -> bool = fn(action: IOAction) -> bool {
+    match action {
+        IORead(_) => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IOSee with expected path.
+let is_io_see: fn(IOAction, string) -> bool = fn(action: IOAction, expected: string) -> bool {
+    match action {
+        IOSee(path) => { return path == expected }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IOSeen.
+let is_io_seen: fn(IOAction) -> bool = fn(action: IOAction) -> bool {
+    match action {
+        IOSeen => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IOTell with expected path.
+let is_io_tell: fn(IOAction, string) -> bool = fn(action: IOAction, expected: string) -> bool {
+    match action {
+        IOTell(path) => { return path == expected }
+        _ => { return false }
+    }
+}
+
+/// Check if IOAction is IOTold.
+let is_io_told: fn(IOAction) -> bool = fn(action: IOAction) -> bool {
+    match action {
+        IOTold => { return true }
+        _ => { return false }
+    }
+}
+
+// =============================================================================
+// Tests for write/1
+// =============================================================================
+
+let test_write_atom: fn() -> void = fn() -> void {
+    // write(hello) should return BIO with IOWrite("hello")
+    let goal: Term = Compound("write", Cons(Atom("hello"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "write/1 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_write(action, "hello"), "write(hello) should produce IOWrite(hello)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_write_number: fn() -> void = fn() -> void {
+    // write(42) should return BIO with IOWrite("42")
+    let goal: Term = Compound("write", Cons(Num(42), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "write/1 should return BIO result for number")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_write(action, "42"), "write(42) should produce IOWrite(42)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_write_list: fn() -> void = fn() -> void {
+    // write([1, 2, 3]) should return BIO with IOWrite("[1, 2, 3]")
+    let list: Term = Compound(".", Cons(Num(1), Cons(
+        Compound(".", Cons(Num(2), Cons(
+            Compound(".", Cons(Num(3), Cons(Atom("[]"), Nil))),
+            Nil
+        ))),
+        Nil
+    )))
+    let goal: Term = Compound("write", Cons(list, Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "write/1 should return BIO result for list")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_write(action, "[1, 2, 3]"), "write([1,2,3]) should produce IOWrite([1, 2, 3])")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_write_variable: fn() -> void = fn() -> void {
+    // write(X) where X is unbound should write the variable name
+    let goal: Term = Compound("write", Cons(Var("X"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "write/1 should return BIO result for unbound variable")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_write(action, "X"), "write(X) where X unbound should produce IOWrite(X)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_write_bound_variable: fn() -> void = fn() -> void {
+    // write(X) where X is bound to hello should write "hello"
+    let subst: Substitution = extend(empty_subst(), "X", Atom("hello"))
+    let goal: Term = Compound("write", Cons(Var("X"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, subst)
+
+    assert(is_bio_result(result), "write/1 should return BIO result for bound variable")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_write(action, "hello"), "write(X) where X=hello should produce IOWrite(hello)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for writeln/1
+// =============================================================================
+
+let test_writeln_atom: fn() -> void = fn() -> void {
+    // writeln(hello) should return BIO with IOWriteLn("hello")
+    let goal: Term = Compound("writeln", Cons(Atom("world"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "writeln/1 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_writeln(action, "world"), "writeln(world) should produce IOWriteLn(world)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_writeln_compound: fn() -> void = fn() -> void {
+    // writeln(foo(bar)) should return BIO with IOWriteLn("foo(bar)")
+    let term: Term = Compound("foo", Cons(Atom("bar"), Nil))
+    let goal: Term = Compound("writeln", Cons(term, Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "writeln/1 should return BIO result for compound")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_writeln(action, "foo(bar)"), "writeln(foo(bar)) should produce IOWriteLn(foo(bar))")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for nl/0
+// =============================================================================
+
+let test_nl_atom: fn() -> void = fn() -> void {
+    // nl (as atom) should return BIO with IONl
+    let goal: Term = Atom("nl")
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "nl/0 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_nl(action), "nl should produce IONl")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for read/1
+// =============================================================================
+
+let test_read_returns_bio: fn() -> void = fn() -> void {
+    // read(X) should return BIO with IORead(X)
+    let goal: Term = Compound("read", Cons(Var("X"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "read/1 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_read(action), "read(X) should produce IORead")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_read_with_bound_var: fn() -> void = fn() -> void {
+    // read(X) where X is bound to foo should still return BIO
+    // (unification happens later in REPL)
+    let subst: Substitution = extend(empty_subst(), "X", Atom("foo"))
+    let goal: Term = Compound("read", Cons(Var("X"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, subst)
+
+    assert(is_bio_result(result), "read/1 with bound var should return BIO result")
+    return
+}
+
+// =============================================================================
+// Tests for see/1
+// =============================================================================
+
+let test_see_atom: fn() -> void = fn() -> void {
+    // see(myfile) should return BIO with IOSee("myfile")
+    let goal: Term = Compound("see", Cons(Atom("myfile"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "see/1 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_see(action, "myfile"), "see(myfile) should produce IOSee(myfile)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_see_unbound_var_error: fn() -> void = fn() -> void {
+    // see(X) where X is unbound should return error
+    let goal: Term = Compound("see", Cons(Var("X"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    match result {
+        BError(_) => { return }
+        _ => { assert(false, "see/1 with unbound var should return BError") }
+    }
+    return
+}
+
+let test_see_number_error: fn() -> void = fn() -> void {
+    // see(42) should return error (not a valid path)
+    let goal: Term = Compound("see", Cons(Num(42), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    match result {
+        BError(_) => { return }
+        _ => { assert(false, "see/1 with number should return BError") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for seen/0
+// =============================================================================
+
+let test_seen_atom: fn() -> void = fn() -> void {
+    // seen (as atom) should return BIO with IOSeen
+    let goal: Term = Atom("seen")
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "seen/0 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_seen(action), "seen should produce IOSeen")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for tell/1
+// =============================================================================
+
+let test_tell_atom: fn() -> void = fn() -> void {
+    // tell(output) should return BIO with IOTell("output")
+    let goal: Term = Compound("tell", Cons(Atom("output"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "tell/1 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_tell(action, "output"), "tell(output) should produce IOTell(output)")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+let test_tell_unbound_var_error: fn() -> void = fn() -> void {
+    // tell(X) where X is unbound should return error
+    let goal: Term = Compound("tell", Cons(Var("X"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    match result {
+        BError(_) => { return }
+        _ => { assert(false, "tell/1 with unbound var should return BError") }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for told/0
+// =============================================================================
+
+let test_told_atom: fn() -> void = fn() -> void {
+    // told (as atom) should return BIO with IOTold
+    let goal: Term = Atom("told")
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    assert(is_bio_result(result), "told/0 should return BIO result")
+    match get_io_action(result) {
+        Some(action) => {
+            assert(is_io_told(action), "told should produce IOTold")
+        }
+        None => {
+            assert(false, "Failed to get IOAction from BIO result")
+        }
+    }
+    return
+}
+
+// =============================================================================
+// Tests for non-I/O predicates (should return BNotBuiltin)
+// =============================================================================
+
+let test_non_io_builtin: fn() -> void = fn() -> void {
+    // foo(bar) is not an I/O builtin
+    let goal: Term = Compound("foo", Cons(Atom("bar"), Nil))
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    match result {
+        BNotBuiltin => { return }
+        _ => { assert(false, "foo/1 should not be an I/O builtin") }
+    }
+    return
+}
+
+let test_true_not_io_builtin: fn() -> void = fn() -> void {
+    // true is not an I/O builtin (handled by control builtins)
+    let goal: Term = Atom("true")
+    let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
+
+    match result {
+        BNotBuiltin => { return }
+        _ => { assert(false, "true should not be an I/O builtin") }
+    }
+    return
+}
+
+// =============================================================================
+// Integration Tests with Resolver
+// =============================================================================
+
+let test_write_through_resolver: fn() -> void = fn() -> void {
+    // Test that write/1 goes through the resolver and returns IORequest
+    let prog: Program = empty_prog()
+    let query: Goals = Cons(Compound("write", Cons(Atom("test"), Nil)), Nil)
+
+    let (result, _): (QueryResult, SearchState) = prove_with_state(prog, query)
+
+    match result {
+        IORequest(io_state) => {
+            match io_state.action {
+                IOWrite(text) => {
+                    assert(text == "test", "IORequest should contain IOWrite(test)")
+                }
+                _ => {
+                    assert(false, "Expected IOWrite action")
+                }
+            }
+        }
+        _ => {
+            assert(false, "write/1 through resolver should return IORequest")
+        }
+    }
+    return
+}
+
+let test_nl_through_resolver: fn() -> void = fn() -> void {
+    // Test that nl goes through the resolver and returns IORequest
+    let prog: Program = empty_prog()
+    let query: Goals = Cons(Atom("nl"), Nil)
+
+    let (result, _): (QueryResult, SearchState) = prove_with_state(prog, query)
+
+    match result {
+        IORequest(io_state) => {
+            match io_state.action {
+                IONl => { return }
+                _ => {
+                    assert(false, "Expected IONl action")
+                }
+            }
+        }
+        _ => {
+            assert(false, "nl through resolver should return IORequest")
+        }
+    }
+    return
+}
+
+// =============================================================================
+// Test Runner
+// =============================================================================
+
+pub effect fn main() -> IO[void] {
+    std.io.println("Running I/O builtin tests...")
+
+    // write/1 tests
+    test_write_atom()
+    std.io.println("  [PASS] test_write_atom")
+
+    test_write_number()
+    std.io.println("  [PASS] test_write_number")
+
+    test_write_list()
+    std.io.println("  [PASS] test_write_list")
+
+    test_write_variable()
+    std.io.println("  [PASS] test_write_variable")
+
+    test_write_bound_variable()
+    std.io.println("  [PASS] test_write_bound_variable")
+
+    // writeln/1 tests
+    test_writeln_atom()
+    std.io.println("  [PASS] test_writeln_atom")
+
+    test_writeln_compound()
+    std.io.println("  [PASS] test_writeln_compound")
+
+    // nl/0 tests
+    test_nl_atom()
+    std.io.println("  [PASS] test_nl_atom")
+
+    // read/1 tests
+    test_read_returns_bio()
+    std.io.println("  [PASS] test_read_returns_bio")
+
+    test_read_with_bound_var()
+    std.io.println("  [PASS] test_read_with_bound_var")
+
+    // see/1 tests
+    test_see_atom()
+    std.io.println("  [PASS] test_see_atom")
+
+    test_see_unbound_var_error()
+    std.io.println("  [PASS] test_see_unbound_var_error")
+
+    test_see_number_error()
+    std.io.println("  [PASS] test_see_number_error")
+
+    // seen/0 tests
+    test_seen_atom()
+    std.io.println("  [PASS] test_seen_atom")
+
+    // tell/1 tests
+    test_tell_atom()
+    std.io.println("  [PASS] test_tell_atom")
+
+    test_tell_unbound_var_error()
+    std.io.println("  [PASS] test_tell_unbound_var_error")
+
+    // told/0 tests
+    test_told_atom()
+    std.io.println("  [PASS] test_told_atom")
+
+    // Non-I/O builtin tests
+    test_non_io_builtin()
+    std.io.println("  [PASS] test_non_io_builtin")
+
+    test_true_not_io_builtin()
+    std.io.println("  [PASS] test_true_not_io_builtin")
+
+    // Integration tests
+    test_write_through_resolver()
+    std.io.println("  [PASS] test_write_through_resolver")
+
+    test_nl_through_resolver()
+    std.io.println("  [PASS] test_nl_through_resolver")
+
+    std.io.println("")
+    std.io.println("All I/O builtin tests passed!")
+    return
+}

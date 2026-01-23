@@ -12,6 +12,7 @@ import logic.clause
 import logic.builtins.arithmetic
 import logic.builtins.lists
 import logic.builtins.meta
+import logic.builtins.io
 
 // -----------------------------------------------------------------------------
 // Types
@@ -37,6 +38,7 @@ pub type BuiltinResult =
     | BDisjunction(Goals, Goals, Substitution)  // Disjunction: left goals, right goals, subst
     | BModifyProgram(Goals, Substitution, ProgramModification)  // Program modification
     | BRetract(Goals, Substitution, ProgramModification, List[RetractAlternative])  // Retract with alternatives
+    | BIO(Goals, Substitution, IOAction)  // I/O operation request - REPL performs the actual I/O
 
 /// Represents a modification to the program.
 pub type ProgramModification =
@@ -49,6 +51,19 @@ pub type RetractAlternative = {
     clause: Clause,           // The clause that can be retracted
     subst: Substitution       // Substitution after unifying with the pattern
 }
+
+/// I/O action to be performed by the REPL.
+/// These actions are returned from I/O builtins and executed by the REPL
+/// which has access to effectful I/O operations.
+pub type IOAction =
+    | IOWrite(string)       // write/1: output string without newline
+    | IOWriteLn(string)     // writeln/1: output string with newline
+    | IONl                  // nl/0: output newline
+    | IORead(Term)          // read/1: read term and unify with argument
+    | IOSee(string)         // see/1: set input stream to file
+    | IOSeen                // seen/0: close current input stream
+    | IOTell(string)        // tell/1: set output stream to file
+    | IOTold                // told/0: close current output stream
 
 /// Goals type alias (same as in resolve.ki)
 type Goals = List[Term]
@@ -84,7 +99,7 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
         let walked_goal: Term = walk(subst, goal)
 
         match walked_goal {
-            // Atoms: true, fail, false, !
+            // Atoms: true, fail, false, !, nl, seen, told
             Atom(name) => {
                 match name {
                     "true" => {
@@ -100,7 +115,8 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                         return builtin_cut(rest_goals, subst)
                     }
                     _ => {
-                        return BNotBuiltin
+                        // Try I/O builtins for atoms (nl, seen, told)
+                        return try_io_builtin(goal, rest_goals, subst)
                     }
                 }
             }
@@ -136,7 +152,16 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                 match list_result {
                                     BNotBuiltin => {
                                         // Try meta builtins
-                                        return try_meta_builtin(goal, rest_goals, subst)
+                                        let meta_result: BuiltinResult = try_meta_builtin(goal, rest_goals, subst)
+                                        match meta_result {
+                                            BNotBuiltin => {
+                                                // Try I/O builtins
+                                                return try_io_builtin(goal, rest_goals, subst)
+                                            }
+                                            _ => {
+                                                return meta_result
+                                            }
+                                        }
                                     }
                                     _ => {
                                         return list_result
@@ -485,8 +510,31 @@ pub let builtin_result_to_string: fn(BuiltinResult) -> string =
             BDisjunction(left, right, subst) => {
                 return "BDisjunction(" + goals_to_string(left) + ", " + goals_to_string(right) + ", " + subst_to_string(subst) + ")"
             }
+            BModifyProgram(goals, subst, _) => {
+                return "BModifyProgram(" + goals_to_string(goals) + ", " + subst_to_string(subst) + ", ...)"
+            }
+            BRetract(goals, subst, _, _) => {
+                return "BRetract(" + goals_to_string(goals) + ", " + subst_to_string(subst) + ", ...)"
+            }
+            BIO(goals, subst, action) => {
+                return "BIO(" + goals_to_string(goals) + ", " + subst_to_string(subst) + ", " + io_action_to_string(action) + ")"
+            }
         }
     }
+
+/// Convert an IOAction to a string representation (for debugging).
+pub let io_action_to_string: fn(IOAction) -> string = fn(action: IOAction) -> string {
+    match action {
+        IOWrite(s) => { return "IOWrite(" + s + ")" }
+        IOWriteLn(s) => { return "IOWriteLn(" + s + ")" }
+        IONl => { return "IONl" }
+        IORead(t) => { return "IORead(" + term_to_string(t) + ")" }
+        IOSee(path) => { return "IOSee(" + path + ")" }
+        IOSeen => { return "IOSeen" }
+        IOTell(path) => { return "IOTell(" + path + ")" }
+        IOTold => { return "IOTold" }
+    }
+}
 
 /// Convert goals to string (local helper).
 let goals_to_string: fn(Goals) -> string = fn(goals: Goals) -> string {

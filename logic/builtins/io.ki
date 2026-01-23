@@ -1,0 +1,361 @@
+// logic/builtins/io.ki - I/O Built-in Predicates
+//
+// This module implements Prolog I/O predicates:
+// - write/1, writeln/1, nl/0: Output predicates
+// - read/1: Input predicate
+// - see/1, seen/0, tell/1, told/0: Stream control predicates
+//
+// These predicates return BIO results that the REPL handles by performing
+// actual I/O operations and resuming the search with the result.
+
+module logic.builtins.io
+
+import logic.term
+import logic.substitution
+import logic.builtins.control
+import logic.printer
+
+// -----------------------------------------------------------------------------
+// Types
+// -----------------------------------------------------------------------------
+
+/// Goals type alias (same as in resolve.ki)
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// I/O Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as an I/O builtin predicate.
+///
+/// Returns BNotBuiltin if the goal is not an I/O predicate.
+///
+/// Supported I/O builtins:
+/// - write/1: Write term to output (no newline)
+/// - writeln/1: Write term with newline
+/// - nl/0: Write a newline
+/// - read/1: Read a term from input
+/// - see/1: Set input stream to file
+/// - seen/0: Close current input stream
+/// - tell/1: Set output stream to file
+/// - told/0: Close current output stream
+pub let try_io_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Walk the goal to resolve any bound variables at the top level
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            // Atoms: nl, seen, told
+            Atom(name) => {
+                match name {
+                    "nl" => {
+                        return builtin_nl(rest_goals, subst)
+                    }
+                    "seen" => {
+                        return builtin_seen(rest_goals, subst)
+                    }
+                    "told" => {
+                        return builtin_told(rest_goals, subst)
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+
+            // Compound terms: write/1, writeln/1, read/1, see/1, tell/1
+            Compound(functor, args) => {
+                match functor {
+                    "write" => {
+                        return dispatch_unary_io(args, rest_goals, subst, builtin_write)
+                    }
+                    "writeln" => {
+                        return dispatch_unary_io(args, rest_goals, subst, builtin_writeln)
+                    }
+                    "read" => {
+                        return dispatch_unary_io(args, rest_goals, subst, builtin_read)
+                    }
+                    "see" => {
+                        return dispatch_unary_io(args, rest_goals, subst, builtin_see)
+                    }
+                    "tell" => {
+                        return dispatch_unary_io(args, rest_goals, subst, builtin_tell)
+                    }
+                    "nl" => {
+                        // nl/0 but called as nl() with no args
+                        match args {
+                            Nil => {
+                                return builtin_nl(rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("nl/0 takes no arguments")
+                            }
+                        }
+                    }
+                    "seen" => {
+                        match args {
+                            Nil => {
+                                return builtin_seen(rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("seen/0 takes no arguments")
+                            }
+                        }
+                    }
+                    "told" => {
+                        match args {
+                            Nil => {
+                                return builtin_told(rest_goals, subst)
+                            }
+                            _ => {
+                                return BError("told/0 takes no arguments")
+                            }
+                        }
+                    }
+                    _ => {
+                        return BNotBuiltin
+                    }
+                }
+            }
+
+            // Variables and numbers are not I/O builtins
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+/// Dispatch a unary I/O builtin (arity 1) with argument extraction.
+let dispatch_unary_io: fn(List[Term], Goals, Substitution, fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
+        match args {
+            Cons(arg1, Nil) => {
+                return handler(arg1, rest_goals, subst)
+            }
+            _ => {
+                let arity: i64 = count_args(args)
+                return BError("Arity error: unary predicate expects 1 argument, got " + int_to_str(arity))
+            }
+        }
+    }
+
+/// Count arguments in a term list.
+let count_args: fn(List[Term]) -> i64 = fn(args: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = args
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, rest) => {
+                count = count + 1
+                current = rest
+            }
+        }
+    }
+    return count
+}
+
+/// Convert i64 to string (local helper).
+let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+    loop {
+        if num == 0 { break }
+        let digit: i64 = num mod 10
+        let char: string = match digit {
+            0 => { "0" }
+            1 => { "1" }
+            2 => { "2" }
+            3 => { "3" }
+            4 => { "4" }
+            5 => { "5" }
+            6 => { "6" }
+            7 => { "7" }
+            8 => { "8" }
+            _ => { "9" }
+        }
+        result = char + result
+        num = num / 10
+    }
+    if is_negative {
+        result = "-" + result
+    }
+    return result
+}
+
+// -----------------------------------------------------------------------------
+// Output Predicates
+// -----------------------------------------------------------------------------
+
+/// write/1 - Write a term to the current output stream.
+///
+/// The term is converted to its string representation using the printer.
+/// No newline is added after the output.
+///
+/// For unbound variables, the variable name is printed (like standard Prolog).
+///
+/// Examples:
+///   write(hello)      -> outputs "hello"
+///   write(42)         -> outputs "42"
+///   write([1, 2, 3])  -> outputs "[1, 2, 3]"
+///   write(X)          -> outputs "X" (if X is unbound)
+let builtin_write: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the current value
+        let value: Term = apply(subst, arg)
+        // Convert to string using the printer
+        let output: string = term_to_string(value)
+        // Return I/O action for the REPL to perform
+        return BIO(rest_goals, subst, IOWrite(output))
+    }
+
+/// writeln/1 - Write a term followed by a newline.
+///
+/// Same as write/1 but adds a newline after the output.
+///
+/// Examples:
+///   writeln(hello)    -> outputs "hello\n"
+///   writeln([1, 2])   -> outputs "[1, 2]\n"
+let builtin_writeln: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the current value
+        let value: Term = apply(subst, arg)
+        // Convert to string using the printer
+        let output: string = term_to_string(value)
+        // Return I/O action for the REPL to perform
+        return BIO(rest_goals, subst, IOWriteLn(output))
+    }
+
+/// nl/0 - Write a newline to the current output stream.
+///
+/// Examples:
+///   nl  -> outputs "\n"
+let builtin_nl: fn(Goals, Substitution) -> BuiltinResult =
+    fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return BIO(rest_goals, subst, IONl)
+    }
+
+// -----------------------------------------------------------------------------
+// Input Predicates
+// -----------------------------------------------------------------------------
+
+/// read/1 - Read a term from the current input stream.
+///
+/// Reads a line of input, parses it as a Prolog term, and unifies
+/// the result with the argument. Fails if the input cannot be parsed
+/// or if unification fails.
+///
+/// The REPL handles the actual reading and parsing, then resumes
+/// the search with the result.
+///
+/// Examples:
+///   read(X)           -> X is unified with the parsed term
+///   read(foo)         -> succeeds if user inputs "foo", fails otherwise
+let builtin_read: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the current binding of arg
+        let target: Term = apply(subst, arg)
+        // Return I/O action - the REPL will read input, parse it,
+        // attempt to unify with target, and resume with updated substitution
+        return BIO(rest_goals, subst, IORead(target))
+    }
+
+// -----------------------------------------------------------------------------
+// Stream Control Predicates
+// -----------------------------------------------------------------------------
+
+/// see/1 - Set the current input stream to a file.
+///
+/// Opens the specified file for reading and makes it the current
+/// input stream. Subsequent read/1 calls will read from this file.
+///
+/// The argument must be an atom or a ground term that can be
+/// converted to a file path.
+///
+/// Examples:
+///   see('data.pl')    -> opens data.pl for reading
+///   see(myfile)       -> opens myfile for reading
+let builtin_see: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the file path
+        let path_term: Term = apply(subst, arg)
+
+        // Extract the path string
+        match path_term {
+            Atom(path) => {
+                return BIO(rest_goals, subst, IOSee(path))
+            }
+            Var(name) => {
+                return BError("see/1: argument must be bound to an atom, got unbound variable " + name)
+            }
+            Num(_) => {
+                return BError("see/1: argument must be an atom (file path), not a number")
+            }
+            Compound(_, _) => {
+                return BError("see/1: argument must be an atom (file path), not a compound term")
+            }
+        }
+    }
+
+/// seen/0 - Close the current input stream.
+///
+/// Closes the current input file (if any) and resets input to stdin.
+///
+/// Examples:
+///   seen  -> closes current input file
+let builtin_seen: fn(Goals, Substitution) -> BuiltinResult =
+    fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return BIO(rest_goals, subst, IOSeen)
+    }
+
+/// tell/1 - Set the current output stream to a file.
+///
+/// Opens the specified file for writing and makes it the current
+/// output stream. Subsequent write/1 calls will write to this file.
+///
+/// The argument must be an atom or a ground term that can be
+/// converted to a file path.
+///
+/// Examples:
+///   tell('output.txt') -> opens output.txt for writing
+///   tell(results)      -> opens results for writing
+let builtin_tell: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // Apply substitution to get the file path
+        let path_term: Term = apply(subst, arg)
+
+        // Extract the path string
+        match path_term {
+            Atom(path) => {
+                return BIO(rest_goals, subst, IOTell(path))
+            }
+            Var(name) => {
+                return BError("tell/1: argument must be bound to an atom, got unbound variable " + name)
+            }
+            Num(_) => {
+                return BError("tell/1: argument must be an atom (file path), not a number")
+            }
+            Compound(_, _) => {
+                return BError("tell/1: argument must be an atom (file path), not a compound term")
+            }
+        }
+    }
+
+/// told/0 - Close the current output stream.
+///
+/// Closes the current output file (if any) and resets output to stdout.
+///
+/// Examples:
+///   told  -> closes current output file
+let builtin_told: fn(Goals, Substitution) -> BuiltinResult =
+    fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        return BIO(rest_goals, subst, IOTold)
+    }
