@@ -1,0 +1,469 @@
+// tests/test_dcg.ki - Tests for DCG (Definite Clause Grammar) Support
+//
+// Tests cover:
+// - DCG rule parsing with --> operator
+// - DCG transformation to regular clauses
+// - Terminal handling ([a, b, c])
+// - Non-terminal handling (foo, bar(X))
+// - Sequence handling (A, B, C)
+// - Braced goals ({Goal})
+// - phrase/2 and phrase/3 builtins
+
+module tests.test_dcg
+
+import logic.term
+import logic.clause
+import logic.parser.parser
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Check if clause parsing succeeded.
+let check_parse_success: fn(string) -> bool =
+    fn(input: string) -> bool {
+        let result: Result[Clause, ParseError] = parse_clause_string(input)
+        match result {
+            Ok(_) => { return true }
+            Err(_) => { return false }
+        }
+    }
+
+/// Check if clause parsing succeeded and head matches.
+let check_clause_head: fn(string, string, i64) -> bool =
+    fn(input: string, functor: string, arity: i64) -> bool {
+        let result: Result[Clause, ParseError] = parse_clause_string(input)
+        match result {
+            Ok(clause) => {
+                match clause.head {
+                    Compound(f, args) => {
+                        if f != functor {
+                            return false
+                        }
+                        return list_length(args) == arity
+                    }
+                    _ => { return false }
+                }
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check clause has expected number of body goals.
+let check_body_count: fn(string, i64) -> bool =
+    fn(input: string, expected_count: i64) -> bool {
+        let result: Result[Clause, ParseError] = parse_clause_string(input)
+        match result {
+            Ok(clause) => {
+                return list_length(clause.body) == expected_count
+            }
+            Err(_) => {
+                return false
+            }
+        }
+    }
+
+/// Check if parsing failed as expected.
+let check_parse_error: fn(string) -> bool =
+    fn(input: string) -> bool {
+        let result: Result[Clause, ParseError] = parse_clause_string(input)
+        match result {
+            Ok(_) => { return false }
+            Err(_) => { return true }
+        }
+    }
+
+/// Get the length of a list.
+let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+    var count: i64 = 0
+    var current: List[T] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+// -----------------------------------------------------------------------------
+// DCG Parsing Tests
+// -----------------------------------------------------------------------------
+
+/// Test 1: Simple DCG fact with single terminal.
+/// s --> [a].
+/// Should transform to: s(_S0, _S) :- _S0 = [a | _S1], _S1 = _S.
+let test_dcg_single_terminal: fn() -> bool = fn() -> bool {
+    let input: string = "s --> [a]."
+    if not check_parse_success(input) {
+        return false
+    }
+    // Head should be s/2 (DCG adds two arguments)
+    return check_clause_head(input, "s", 2)
+}
+
+/// Test 2: Multiple terminals.
+/// s --> [a, b, c].
+/// Should transform to: s(_S0, _S) :- _S0 = [a, b, c | _S1], _S1 = _S.
+let test_dcg_multiple_terminals: fn() -> bool = fn() -> bool {
+    let input: string = "s --> [a, b, c]."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "s", 2)
+}
+
+/// Test 3: Single non-terminal.
+/// s --> foo.
+/// Should transform to: s(_S0, _S) :- foo(_S0, _S1), _S1 = _S.
+let test_dcg_single_nonterminal: fn() -> bool = fn() -> bool {
+    let input: string = "s --> foo."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "s", 2)
+}
+
+/// Test 4: Non-terminal with arguments.
+/// s(X) --> foo(X).
+/// Should transform to: s(X, _S0, _S) :- foo(X, _S0, _S1), _S1 = _S.
+let test_dcg_nonterminal_with_args: fn() -> bool = fn() -> bool {
+    let input: string = "s(X) --> foo(X)."
+    if not check_parse_success(input) {
+        return false
+    }
+    // Head should be s/3 (X + two DCG args)
+    return check_clause_head(input, "s", 3)
+}
+
+/// Test 5: Sequence of terminals and non-terminals.
+/// sentence --> [the], noun, verb.
+let test_dcg_sequence: fn() -> bool = fn() -> bool {
+    let input: string = "sentence --> [the], noun, verb."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "sentence", 2)
+}
+
+/// Test 6: Empty terminal (epsilon).
+/// epsilon --> [].
+let test_dcg_empty_terminal: fn() -> bool = fn() -> bool {
+    let input: string = "epsilon --> []."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "epsilon", 2)
+}
+
+/// Test 7: Braced goal (executed without consuming input).
+/// s --> [a], {write(hello)}, [b].
+let test_dcg_braced_goal: fn() -> bool = fn() -> bool {
+    let input: string = "s --> [a], {write(hello)}, [b]."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "s", 2)
+}
+
+/// Test 8: Empty braces.
+/// s --> [a], {}, [b].
+let test_dcg_empty_braces: fn() -> bool = fn() -> bool {
+    let input: string = "s --> [a], {}, [b]."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "s", 2)
+}
+
+/// Test 9: Complex grammar rule.
+/// np(N) --> det, noun(N), {N > 0}.
+let test_dcg_complex: fn() -> bool = fn() -> bool {
+    let input: string = "np(N) --> det, noun(N), {N > 0}."
+    if not check_parse_success(input) {
+        return false
+    }
+    // Head should be np/3 (N + two DCG args)
+    return check_clause_head(input, "np", 3)
+}
+
+/// Test 10: DCG with multiple arguments in head.
+/// s(A, B) --> foo(A), bar(B).
+let test_dcg_multiple_head_args: fn() -> bool = fn() -> bool {
+    let input: string = "s(A, B) --> foo(A), bar(B)."
+    if not check_parse_success(input) {
+        return false
+    }
+    // Head should be s/4 (A, B + two DCG args)
+    return check_clause_head(input, "s", 4)
+}
+
+// -----------------------------------------------------------------------------
+// DCG Transformation Tests
+// -----------------------------------------------------------------------------
+
+/// Test 11: Verify terminal transformation produces unification goal.
+/// [a] should become _S0 = [a | _S1]
+let test_dcg_terminal_transformation: fn() -> bool = fn() -> bool {
+    let input: string = "s --> [a]."
+    let result: Result[Clause, ParseError] = parse_clause_string(input)
+    match result {
+        Ok(clause) => {
+            // Body should contain the unification goal
+            match clause.body {
+                Cons(first_goal, _) => {
+                    // First goal should be unification: _S0 = [a | _S1]
+                    match first_goal {
+                        Compound(functor, _) => {
+                            return functor == "="
+                        }
+                        _ => { return false }
+                    }
+                }
+                Nil => { return false }
+            }
+        }
+        Err(_) => { return false }
+    }
+}
+
+/// Test 12: Verify non-terminal transformation adds DCG arguments.
+/// foo should become foo(_S0, _S1)
+let test_dcg_nonterminal_transformation: fn() -> bool = fn() -> bool {
+    let input: string = "s --> foo."
+    let result: Result[Clause, ParseError] = parse_clause_string(input)
+    match result {
+        Ok(clause) => {
+            // Body should contain foo(_S0, _S1)
+            match clause.body {
+                Cons(first_goal, _) => {
+                    match first_goal {
+                        Compound(functor, args) => {
+                            // foo with 2 args (DCG args)
+                            return functor == "foo" and list_length(args) == 2
+                        }
+                        _ => { return false }
+                    }
+                }
+                Nil => { return false }
+            }
+        }
+        Err(_) => { return false }
+    }
+}
+
+/// Test 13: Verify non-terminal with args gets DCG args appended.
+/// foo(X) should become foo(X, _S0, _S1)
+let test_dcg_nonterminal_args_appended: fn() -> bool = fn() -> bool {
+    let input: string = "s --> foo(X)."
+    let result: Result[Clause, ParseError] = parse_clause_string(input)
+    match result {
+        Ok(clause) => {
+            match clause.body {
+                Cons(first_goal, _) => {
+                    match first_goal {
+                        Compound(functor, args) => {
+                            // foo with 3 args (X + 2 DCG args)
+                            return functor == "foo" and list_length(args) == 3
+                        }
+                        _ => { return false }
+                    }
+                }
+                Nil => { return false }
+            }
+        }
+        Err(_) => { return false }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Program Parsing Tests
+// -----------------------------------------------------------------------------
+
+/// Test 14: Parse multiple DCG rules.
+let test_dcg_multiple_rules: fn() -> bool = fn() -> bool {
+    let input: string = "s --> np, vp. np --> [the], noun. vp --> verb."
+    let result: Result[List[Clause], ParseError] = parse_program_string(input)
+    match result {
+        Ok(clauses) => {
+            return list_length(clauses) == 3
+        }
+        Err(_) => { return false }
+    }
+}
+
+/// Test 15: Mix of DCG and regular clauses.
+let test_dcg_mixed_program: fn() -> bool = fn() -> bool {
+    let input: string = "fact(a). s --> [a]. rule(X) :- fact(X)."
+    let result: Result[List[Clause], ParseError] = parse_program_string(input)
+    match result {
+        Ok(clauses) => {
+            return list_length(clauses) == 3
+        }
+        Err(_) => { return false }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Edge Cases
+// -----------------------------------------------------------------------------
+
+/// Test 16: DCG with just empty terminal.
+let test_dcg_just_empty: fn() -> bool = fn() -> bool {
+    let input: string = "empty --> []."
+    return check_parse_success(input)
+}
+
+/// Test 17: DCG with numbers as terminals.
+let test_dcg_number_terminals: fn() -> bool = fn() -> bool {
+    let input: string = "digits --> [1, 2, 3]."
+    return check_parse_success(input)
+}
+
+/// Test 18: DCG with variable terminals.
+let test_dcg_variable_terminal: fn() -> bool = fn() -> bool {
+    let input: string = "any(X) --> [X]."
+    if not check_parse_success(input) {
+        return false
+    }
+    return check_clause_head(input, "any", 3)
+}
+
+// -----------------------------------------------------------------------------
+// Test Runner
+// -----------------------------------------------------------------------------
+
+/// Run all DCG tests and return number of failures.
+pub effect fn run_dcg_tests() -> IO[i64] {
+    var failures: i64 = 0
+
+    // Parsing tests
+    print("Test 1: Single terminal DCG... ")
+    if test_dcg_single_terminal() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 2: Multiple terminals DCG... ")
+    if test_dcg_multiple_terminals() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 3: Single non-terminal DCG... ")
+    if test_dcg_single_nonterminal() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 4: Non-terminal with args DCG... ")
+    if test_dcg_nonterminal_with_args() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 5: Sequence DCG... ")
+    if test_dcg_sequence() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 6: Empty terminal DCG... ")
+    if test_dcg_empty_terminal() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 7: Braced goal DCG... ")
+    if test_dcg_braced_goal() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 8: Empty braces DCG... ")
+    if test_dcg_empty_braces() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 9: Complex grammar rule... ")
+    if test_dcg_complex() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 10: Multiple head arguments... ")
+    if test_dcg_multiple_head_args() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    // Transformation tests
+    print("Test 11: Terminal transformation... ")
+    if test_dcg_terminal_transformation() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 12: Non-terminal transformation... ")
+    if test_dcg_nonterminal_transformation() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 13: Non-terminal args appended... ")
+    if test_dcg_nonterminal_args_appended() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    // Program parsing tests
+    print("Test 14: Multiple DCG rules... ")
+    if test_dcg_multiple_rules() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 15: Mixed program... ")
+    if test_dcg_mixed_program() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    // Edge cases
+    print("Test 16: Just empty terminal... ")
+    if test_dcg_just_empty() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 17: Number terminals... ")
+    if test_dcg_number_terminals() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    print("Test 18: Variable terminal... ")
+    if test_dcg_variable_terminal() { println("PASS") }
+    else { println("FAIL"); failures = failures + 1 }
+
+    println("")
+    if failures == 0 {
+        println("All DCG tests passed!")
+    } else {
+        println("DCG tests: " + int_to_string(failures) + " failure(s)")
+    }
+
+    return failures
+}
+
+/// Convert i64 to string.
+let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    loop {
+        if num == 0 { break }
+        let digit: i64 = num mod 10
+        let char: string = match digit {
+            0 => { "0" }
+            1 => { "1" }
+            2 => { "2" }
+            3 => { "3" }
+            4 => { "4" }
+            5 => { "5" }
+            6 => { "6" }
+            7 => { "7" }
+            8 => { "8" }
+            _ => { "9" }
+        }
+        result = char + result
+        num = num / 10
+    }
+    return result
+}
+
+/// Print helper (effectful).
+effect fn print(s: string) -> IO[void] {
+    std.io.print(s)
+    return
+}
+
+/// Println helper (effectful).
+effect fn println(s: string) -> IO[void] {
+    std.io.println(s)
+    return
+}

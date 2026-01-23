@@ -1,0 +1,259 @@
+// logic/builtins/grammar.ki - DCG (Definite Clause Grammar) Builtins
+//
+// This module implements built-in predicates for working with DCG rules:
+// - phrase/2: Call a DCG rule with input list, expecting empty remainder
+// - phrase/3: Call a DCG rule with input list and remainder
+//
+// DCG rules are transformed at parse time into regular clauses with two
+// extra arguments (input list and output/remainder list), so phrase/2 and
+// phrase/3 simply call the transformed predicate with the appropriate arguments.
+
+module logic.builtins.grammar
+
+import logic.term
+import logic.substitution
+import logic.unify
+
+// Forward declaration of BuiltinResult from control.ki
+// We use the same type structure but keep it local to avoid circular imports
+
+/// Result of attempting to execute a grammar builtin.
+pub type GrammarBuiltinResult =
+    | GBSuccess(List[Term], Substitution)  // Remaining goals and updated substitution
+    | GBFailure                             // Builtin failed, backtrack
+    | GBNotBuiltin                          // Not a grammar builtin
+    | GBError(string)                       // Error occurred
+
+/// Goals type alias
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// Grammar Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a grammar builtin predicate.
+///
+/// Checks for:
+/// - phrase/2: phrase(RuleName, InputList)
+/// - phrase/3: phrase(RuleName, InputList, Remainder)
+///
+/// Returns GBNotBuiltin if the goal is not a grammar predicate.
+pub let try_grammar_builtin: fn(Term, Goals, Substitution) -> GrammarBuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> GrammarBuiltinResult {
+        // First, walk the goal to resolve any bound variables
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            Compound(functor, args) => {
+                if functor == "phrase" {
+                    let argc: i64 = list_length_t(args)
+                    if argc == 2 {
+                        return dispatch_phrase_2(args, rest_goals, subst)
+                    } else if argc == 3 {
+                        return dispatch_phrase_3(args, rest_goals, subst)
+                    } else {
+                        return GBError("phrase expects 2 or 3 arguments, got " + int_to_str(argc))
+                    }
+                }
+                return GBNotBuiltin
+            }
+            _ => {
+                return GBNotBuiltin
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// phrase/2 Implementation
+// -----------------------------------------------------------------------------
+
+/// phrase(RuleName, InputList)
+///
+/// Calls the DCG rule RuleName with InputList as input and expects
+/// the entire input to be consumed (empty remainder).
+///
+/// This is equivalent to calling:
+///   phrase(RuleName, InputList, [])
+///
+/// Example:
+///   % Given: sentence --> noun, verb.
+///   ?- phrase(sentence, [the, cat, runs]).
+///   % Calls: sentence([the, cat, runs], [])
+let dispatch_phrase_2: fn(List[Term], Goals, Substitution) -> GrammarBuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution) -> GrammarBuiltinResult {
+        match args {
+            Cons(rule_name, Cons(input_list, Nil)) => {
+                return builtin_phrase_2(rule_name, input_list, rest_goals, subst)
+            }
+            _ => {
+                return GBError("phrase/2 requires exactly 2 arguments")
+            }
+        }
+    }
+
+/// Implementation of phrase/2.
+let builtin_phrase_2: fn(Term, Term, Goals, Substitution) -> GrammarBuiltinResult =
+    fn(rule_name: Term, input_list: Term, rest_goals: Goals, subst: Substitution) -> GrammarBuiltinResult {
+        // Walk arguments to resolve any bound variables
+        let walked_rule: Term = walk(subst, rule_name)
+        let walked_input: Term = walk(subst, input_list)
+
+        // Create the DCG call: rule_name(input_list, [])
+        let empty_list: Term = Atom("[]")
+        let dcg_call: Term = add_dcg_args_to_term(walked_rule, walked_input, empty_list)
+
+        match dcg_call {
+            Err(msg) => {
+                return GBError(msg)
+            }
+            Ok(call_term) => {
+                // Add the DCG call as the next goal
+                let new_goals: Goals = Cons(call_term, rest_goals)
+                return GBSuccess(new_goals, subst)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// phrase/3 Implementation
+// -----------------------------------------------------------------------------
+
+/// phrase(RuleName, InputList, Remainder)
+///
+/// Calls the DCG rule RuleName with InputList as input and Remainder
+/// as the output/remaining list.
+///
+/// Example:
+///   % Given: sentence --> noun, verb.
+///   ?- phrase(sentence, [the, cat, runs, fast], Rest).
+///   % Calls: sentence([the, cat, runs, fast], Rest)
+///   % Rest = [fast] if "the cat runs" is parsed as a sentence
+let dispatch_phrase_3: fn(List[Term], Goals, Substitution) -> GrammarBuiltinResult =
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution) -> GrammarBuiltinResult {
+        match args {
+            Cons(rule_name, Cons(input_list, Cons(remainder, Nil))) => {
+                return builtin_phrase_3(rule_name, input_list, remainder, rest_goals, subst)
+            }
+            _ => {
+                return GBError("phrase/3 requires exactly 3 arguments")
+            }
+        }
+    }
+
+/// Implementation of phrase/3.
+let builtin_phrase_3: fn(Term, Term, Term, Goals, Substitution) -> GrammarBuiltinResult =
+    fn(rule_name: Term, input_list: Term, remainder: Term, rest_goals: Goals, subst: Substitution) -> GrammarBuiltinResult {
+        // Walk arguments to resolve any bound variables
+        let walked_rule: Term = walk(subst, rule_name)
+        let walked_input: Term = walk(subst, input_list)
+        let walked_remainder: Term = walk(subst, remainder)
+
+        // Create the DCG call: rule_name(input_list, remainder)
+        let dcg_call: Term = add_dcg_args_to_term(walked_rule, walked_input, walked_remainder)
+
+        match dcg_call {
+            Err(msg) => {
+                return GBError(msg)
+            }
+            Ok(call_term) => {
+                // Add the DCG call as the next goal
+                let new_goals: Goals = Cons(call_term, rest_goals)
+                return GBSuccess(new_goals, subst)
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Helper Functions
+// -----------------------------------------------------------------------------
+
+/// Add DCG arguments (input and output lists) to a term.
+///
+/// For atoms: atom becomes atom(Input, Output)
+/// For compounds: foo(X, Y) becomes foo(X, Y, Input, Output)
+/// For variables or numbers: error
+let add_dcg_args_to_term: fn(Term, Term, Term) -> Result[Term, string] =
+    fn(rule: Term, input: Term, output: Term) -> Result[Term, string] {
+        match rule {
+            Atom(name) => {
+                // atom becomes atom(Input, Output)
+                let new_term: Term = Compound(name, Cons(input, Cons(output, Nil)))
+                return Ok(new_term)
+            }
+            Compound(functor, args) => {
+                // foo(X, Y) becomes foo(X, Y, Input, Output)
+                let new_args: List[Term] = append_terms(args, Cons(input, Cons(output, Nil)))
+                let new_term: Term = Compound(functor, new_args)
+                return Ok(new_term)
+            }
+            Var(name) => {
+                return Err("phrase: first argument must be a callable term, not variable " + name)
+            }
+            Num(n) => {
+                return Err("phrase: first argument must be a callable term, not number " + int_to_str(n))
+            }
+        }
+    }
+
+/// Append two lists of terms.
+let append_terms: fn(List[Term], List[Term]) -> List[Term] =
+    fn(a: List[Term], b: List[Term]) -> List[Term] {
+        match a {
+            Nil => { return b }
+            Cons(head, tail) => {
+                return Cons(head, append_terms(tail, b))
+            }
+        }
+    }
+
+/// Get the length of a term list.
+let list_length_t: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, rest) => {
+                count = count + 1
+                current = rest
+            }
+        }
+    }
+    return count
+}
+
+/// Convert i64 to string (local helper).
+let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0 {
+        return "0"
+    }
+    var result: string = ""
+    var num: i64 = n
+    var is_negative: bool = false
+    if num < 0 {
+        is_negative = true
+        num = -num
+    }
+    loop {
+        if num == 0 { break }
+        let digit: i64 = num mod 10
+        let char: string = match digit {
+            0 => { "0" }
+            1 => { "1" }
+            2 => { "2" }
+            3 => { "3" }
+            4 => { "4" }
+            5 => { "5" }
+            6 => { "6" }
+            7 => { "7" }
+            8 => { "8" }
+            _ => { "9" }
+        }
+        result = char + result
+        num = num / 10
+    }
+    if is_negative {
+        result = "-" + result
+    }
+    return result
+}

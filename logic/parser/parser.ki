@@ -771,6 +771,556 @@ let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseErr
     }
 
 // -----------------------------------------------------------------------------
+// DCG (Definite Clause Grammar) Support
+// -----------------------------------------------------------------------------
+
+/// A DCG goal represents an element on the right-hand side of a DCG rule.
+type DcgGoal =
+    | DcgTerminal(List[Term])   // Terminal: [a, b, c]
+    | DcgNonTerminal(Term)      // Non-terminal: foo or foo(X)
+    | DcgBraced(Term)           // Braced goal: {Goal} - executed directly
+
+/// Parse the body of a DCG rule (after -->).
+/// Returns a list of DcgGoal elements.
+let parse_dcg_body: fn(ParserState) -> Result[(ParserState, List[DcgGoal]), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, List[DcgGoal]), ParseError] {
+        // Parse first DCG goal
+        let first_result: Result[(ParserState, DcgGoal), ParseError] = parse_dcg_goal(state)
+        match first_result {
+            Err(e) => { return Err(e) }
+            Ok(first_pair) => {
+                let state2: ParserState = first_pair.0
+
+                match current_token(state2) {
+                    Some(t) => {
+                        match t.token {
+                            TokComma => {
+                                // More goals: A, B, C
+                                let state3: ParserState = advance(state2)
+                                let rest_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state3)
+                                match rest_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(rest_pair) => {
+                                        return Ok((rest_pair.0, Cons(first_pair.1, rest_pair.1)))
+                                    }
+                                }
+                            }
+                            TokSemicolon => {
+                                // Disjunction: we handle this by wrapping in a special form
+                                // For now, parse the rest and create disjunction
+                                let state3: ParserState = advance(state2)
+                                let right_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state3)
+                                match right_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(right_pair) => {
+                                        // Create a disjunction by wrapping both sides
+                                        // Left side: single goal becomes the first goal
+                                        // Right side: the parsed goals
+                                        // We'll handle this in transform by creating ;/2 goals
+                                        let left_goals: List[DcgGoal] = Cons(first_pair.1, Nil)
+                                        let disj: DcgGoal = DcgBraced(create_dcg_disjunction(left_goals, right_pair.1))
+                                        return Ok((right_pair.0, Cons(disj, Nil)))
+                                    }
+                                }
+                            }
+                            _ => {
+                                // End of DCG body
+                                return Ok((state2, Cons(first_pair.1, Nil)))
+                            }
+                        }
+                    }
+                    None => {
+                        return Ok((state2, Cons(first_pair.1, Nil)))
+                    }
+                }
+            }
+        }
+    }
+
+/// Parse a single DCG goal element.
+let parse_dcg_goal: fn(ParserState) -> Result[(ParserState, DcgGoal), ParseError] =
+    fn(state: ParserState) -> Result[(ParserState, DcgGoal), ParseError] {
+        match current_token(state) {
+            None => {
+                return Err(UnexpectedEOF { expected: "DCG goal", position: state.position })
+            }
+            Some(located) => {
+                match located.token {
+                    TokLBracket => {
+                        // Terminal list: [a, b, c]
+                        let list_result: Result[(ParserState, Term), ParseError] = parse_list(state)
+                        match list_result {
+                            Err(e) => { return Err(e) }
+                            Ok(list_pair) => {
+                                // Convert term to list of terms
+                                let terminals: List[Term] = term_to_term_list(list_pair.1)
+                                return Ok((list_pair.0, DcgTerminal(terminals)))
+                            }
+                        }
+                    }
+                    TokLBrace => {
+                        // Braced goal: {Goal}
+                        let state2: ParserState = advance(state)
+                        // Check for empty braces
+                        match current_token(state2) {
+                            Some(next) => {
+                                match next.token {
+                                    TokRBrace => {
+                                        // Empty braces: {} - succeeds without consuming
+                                        let state3: ParserState = advance(state2)
+                                        return Ok((state3, DcgBraced(Atom("true"))))
+                                    }
+                                    _ => {
+                                        // Parse goal inside braces
+                                        let inner_result: Result[(ParserState, Term), ParseError] = parse_term(state2)
+                                        match inner_result {
+                                            Err(e) => { return Err(e) }
+                                            Ok(inner_pair) => {
+                                                let state3: ParserState = inner_pair.0
+                                                match current_token(state3) {
+                                                    Some(close_tok) => {
+                                                        match close_tok.token {
+                                                            TokRBrace => {
+                                                                let state4: ParserState = advance(state3)
+                                                                return Ok((state4, DcgBraced(inner_pair.1)))
+                                                            }
+                                                            _ => {
+                                                                return Err(UnexpectedToken {
+                                                                    found: close_tok.token,
+                                                                    expected: "'}'",
+                                                                    position: close_tok.position
+                                                                })
+                                                            }
+                                                        }
+                                                    }
+                                                    None => {
+                                                        return Err(UnexpectedEOF {
+                                                            expected: "'}'",
+                                                            position: state3.position
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            None => {
+                                return Err(UnexpectedEOF {
+                                    expected: "goal or '}'",
+                                    position: state2.position
+                                })
+                            }
+                        }
+                    }
+                    TokLParen => {
+                        // Parenthesized DCG body for grouping (e.g., in disjunction)
+                        let state2: ParserState = advance(state)
+                        let inner_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state2)
+                        match inner_result {
+                            Err(e) => { return Err(e) }
+                            Ok(inner_pair) => {
+                                let state3: ParserState = inner_pair.0
+                                match current_token(state3) {
+                                    Some(close_tok) => {
+                                        match close_tok.token {
+                                            TokRParen => {
+                                                let state4: ParserState = advance(state3)
+                                                // For parenthesized goals, we need to represent them
+                                                // If there's only one goal, return it directly
+                                                // Otherwise, we'll need to handle it specially
+                                                match inner_pair.1 {
+                                                    Cons(single, Nil) => {
+                                                        return Ok((state4, single))
+                                                    }
+                                                    _ => {
+                                                        // Multiple goals inside parens - wrap as non-terminal
+                                                        // This will be transformed properly
+                                                        let conj: Term = dcg_goals_to_conjunction_term(inner_pair.1)
+                                                        return Ok((state4, DcgBraced(conj)))
+                                                    }
+                                                }
+                                            }
+                                            _ => {
+                                                return Err(UnexpectedToken {
+                                                    found: close_tok.token,
+                                                    expected: "')'",
+                                                    position: close_tok.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        return Err(UnexpectedEOF {
+                                            expected: "')'",
+                                            position: state3.position
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        // Non-terminal: atom or compound
+                        let term_result: Result[(ParserState, Term), ParseError] = parse_term(state)
+                        match term_result {
+                            Err(e) => { return Err(e) }
+                            Ok(term_pair) => {
+                                return Ok((term_pair.0, DcgNonTerminal(term_pair.1)))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+/// Convert a term representing a list to a List[Term].
+/// If the term is not a proper list, returns empty list.
+let term_to_term_list: fn(Term) -> List[Term] = fn(t: Term) -> List[Term] {
+    match t {
+        Atom(name) => {
+            if name == EMPTY_LIST {
+                return Nil
+            }
+            return Nil
+        }
+        Compound(functor, args) => {
+            if functor == LIST_CONS {
+                match args {
+                    Cons(head, Cons(tail, Nil)) => {
+                        let rest: List[Term] = term_to_term_list(tail)
+                        return Cons(head, rest)
+                    }
+                    _ => { return Nil }
+                }
+            }
+            return Nil
+        }
+        _ => { return Nil }
+    }
+}
+
+/// Create a disjunction term from two lists of DCG goals.
+/// This is a placeholder term that will be handled during transformation.
+let create_dcg_disjunction: fn(List[DcgGoal], List[DcgGoal]) -> Term =
+    fn(left: List[DcgGoal], right: List[DcgGoal]) -> Term {
+        // We mark this as a special disjunction for the transformer
+        let left_term: Term = dcg_goals_to_conjunction_term(left)
+        let right_term: Term = dcg_goals_to_conjunction_term(right)
+        return Compound("dcg_disj", Cons(left_term, Cons(right_term, Nil)))
+    }
+
+/// Convert a list of DCG goals to a conjunction term for embedding.
+let dcg_goals_to_conjunction_term: fn(List[DcgGoal]) -> Term =
+    fn(goals: List[DcgGoal]) -> Term {
+        match goals {
+            Nil => { return Atom("true") }
+            Cons(single, Nil) => { return dcg_goal_to_term(single) }
+            Cons(first, rest) => {
+                let first_term: Term = dcg_goal_to_term(first)
+                let rest_term: Term = dcg_goals_to_conjunction_term(rest)
+                return Compound(",", Cons(first_term, Cons(rest_term, Nil)))
+            }
+        }
+    }
+
+/// Convert a DCG goal to a term for embedding in disjunction.
+let dcg_goal_to_term: fn(DcgGoal) -> Term = fn(goal: DcgGoal) -> Term {
+    match goal {
+        DcgTerminal(terms) => {
+            return Compound("dcg_terminal", Cons(list_to_term(terms), Nil))
+        }
+        DcgNonTerminal(t) => {
+            return Compound("dcg_nonterminal", Cons(t, Nil))
+        }
+        DcgBraced(t) => {
+            return Compound("dcg_braced", Cons(t, Nil))
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// DCG Transformation
+// -----------------------------------------------------------------------------
+
+/// Transform a DCG rule into a regular clause.
+/// head --> body becomes head(S0, S) :- transformed_body
+let transform_dcg_rule: fn(Term, List[DcgGoal], ClauseLocation) -> Clause =
+    fn(head: Term, body: List[DcgGoal], loc: ClauseLocation) -> Clause {
+        // Create the difference list variables
+        // We use _S0, _S1, _S2, ... for the threading
+        let s0: Term = Var("_S0")
+        let s_final: Term = Var("_S")
+
+        // Add two arguments to the head
+        let new_head: Term = add_dcg_args(head, s0, s_final)
+
+        // Transform the body, threading the state variables
+        let transform_result: (List[Term], Term) = transform_dcg_goals(body, s0, 1)
+        let transformed_body: List[Term] = transform_result.0
+        let final_state_var: Term = transform_result.1
+
+        // If the final state variable is not _S, add unification
+        var final_body: List[Term] = transformed_body
+        if not term_equals(final_state_var, s_final) {
+            // Add final_state_var = _S at the end
+            let unify_final: Term = Compound("=", Cons(final_state_var, Cons(s_final, Nil)))
+            final_body = append_term(transformed_body, unify_final)
+        }
+
+        // Handle empty body (just terminal epsilon)
+        if is_empty_body(final_body) {
+            // No body goals, just unification if needed
+            if term_equals(final_state_var, s_final) {
+                // Truly empty - make S0 = S
+                let unify: Term = Compound("=", Cons(s0, Cons(s_final, Nil)))
+                return make_rule_at(new_head, Cons(unify, Nil), loc)
+            }
+        }
+
+        return make_rule_at(new_head, final_body, loc)
+    }
+
+/// Add two difference list arguments to a term.
+let add_dcg_args: fn(Term, Term, Term) -> Term = fn(t: Term, s0: Term, s: Term) -> Term {
+    match t {
+        Atom(name) => {
+            // atom becomes atom(S0, S)
+            return Compound(name, Cons(s0, Cons(s, Nil)))
+        }
+        Compound(functor, args) => {
+            // foo(X, Y) becomes foo(X, Y, S0, S)
+            let new_args: List[Term] = append_terms(args, Cons(s0, Cons(s, Nil)))
+            return Compound(functor, new_args)
+        }
+        _ => {
+            // Variables or numbers - shouldn't be DCG heads, but handle gracefully
+            return t
+        }
+    }
+}
+
+/// Transform a list of DCG goals, threading state variables.
+/// Returns the transformed goal list and the final state variable.
+let transform_dcg_goals: fn(List[DcgGoal], Term, i64) -> (List[Term], Term) =
+    fn(goals: List[DcgGoal], current_state: Term, counter: i64) -> (List[Term], Term) {
+        match goals {
+            Nil => {
+                return (Nil, current_state)
+            }
+            Cons(goal, rest) => {
+                // Transform this goal
+                let goal_result: (List[Term], Term, i64) = transform_dcg_goal(goal, current_state, counter)
+                let goal_terms: List[Term] = goal_result.0
+                let next_state: Term = goal_result.1
+                let new_counter: i64 = goal_result.2
+
+                // Transform the rest with the new state
+                let rest_result: (List[Term], Term) = transform_dcg_goals(rest, next_state, new_counter)
+                let rest_terms: List[Term] = rest_result.0
+                let final_state: Term = rest_result.1
+
+                // Combine
+                let combined: List[Term] = append_term_lists(goal_terms, rest_terms)
+                return (combined, final_state)
+            }
+        }
+    }
+
+/// Transform a single DCG goal.
+/// Returns the transformed terms, the output state variable, and updated counter.
+let transform_dcg_goal: fn(DcgGoal, Term, i64) -> (List[Term], Term, i64) =
+    fn(goal: DcgGoal, in_state: Term, counter: i64) -> (List[Term], Term, i64) {
+        match goal {
+            DcgTerminal(terms) => {
+                // Terminal [a, b, c] becomes: S0 = [a, b, c | S1]
+                if list_is_empty(terms) {
+                    // Empty terminal: no consumption
+                    return (Nil, in_state, counter)
+                }
+                let out_state: Term = make_state_var(counter)
+                let list_with_tail: Term = terms_to_list_with_tail(terms, out_state)
+                let unify: Term = Compound("=", Cons(in_state, Cons(list_with_tail, Nil)))
+                return (Cons(unify, Nil), out_state, counter + 1)
+            }
+            DcgNonTerminal(t) => {
+                // Non-terminal foo(X) becomes foo(X, S0, S1)
+                let out_state: Term = make_state_var(counter)
+                let transformed: Term = add_dcg_args(t, in_state, out_state)
+                return (Cons(transformed, Nil), out_state, counter + 1)
+            }
+            DcgBraced(t) => {
+                // Braced goal {Goal} is executed directly without consuming input
+                // Check if it's a disjunction marker
+                match t {
+                    Compound(functor, args) => {
+                        if functor == "dcg_disj" {
+                            // Handle disjunction: transform both branches
+                            match args {
+                                Cons(left, Cons(right, Nil)) => {
+                                    let disj: Term = transform_dcg_disjunction(left, right, in_state, counter)
+                                    // Disjunction handles its own threading
+                                    let out_state: Term = make_state_var(counter)
+                                    return (Cons(disj, Nil), out_state, counter + 1)
+                                }
+                                _ => {
+                                    // Malformed, just pass through
+                                    return (Cons(t, Nil), in_state, counter)
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                // Regular braced goal - no state threading
+                if term_equals(t, Atom("true")) {
+                    return (Nil, in_state, counter)
+                }
+                return (Cons(t, Nil), in_state, counter)
+            }
+        }
+    }
+
+/// Transform a DCG disjunction.
+let transform_dcg_disjunction: fn(Term, Term, Term, i64) -> Term =
+    fn(left: Term, right: Term, in_state: Term, counter: i64) -> Term {
+        // Both branches get the same input state and produce the same output state
+        let out_state: Term = make_state_var(counter)
+
+        // Transform left branch
+        let left_transformed: Term = transform_dcg_embedded(left, in_state, out_state, counter + 1)
+
+        // Transform right branch
+        let right_transformed: Term = transform_dcg_embedded(right, in_state, out_state, counter + 100)
+
+        return Compound(";", Cons(left_transformed, Cons(right_transformed, Nil)))
+    }
+
+/// Transform an embedded DCG term (from disjunction).
+let transform_dcg_embedded: fn(Term, Term, Term, i64) -> Term =
+    fn(t: Term, in_state: Term, out_state: Term, counter: i64) -> Term {
+        match t {
+            Compound(functor, args) => {
+                if functor == "dcg_terminal" {
+                    match args {
+                        Cons(list_term, Nil) => {
+                            let terms: List[Term] = term_to_term_list(list_term)
+                            if list_is_empty(terms) {
+                                return Compound("=", Cons(in_state, Cons(out_state, Nil)))
+                            }
+                            let list_with_tail: Term = terms_to_list_with_tail(terms, out_state)
+                            return Compound("=", Cons(in_state, Cons(list_with_tail, Nil)))
+                        }
+                        _ => { return t }
+                    }
+                } else if functor == "dcg_nonterminal" {
+                    match args {
+                        Cons(nt, Nil) => {
+                            return add_dcg_args(nt, in_state, out_state)
+                        }
+                        _ => { return t }
+                    }
+                } else if functor == "dcg_braced" {
+                    match args {
+                        Cons(goal, Nil) => {
+                            // Braced goal with state unification
+                            let unify: Term = Compound("=", Cons(in_state, Cons(out_state, Nil)))
+                            return Compound(",", Cons(goal, Cons(unify, Nil)))
+                        }
+                        _ => { return t }
+                    }
+                } else if functor == "," {
+                    // Conjunction - thread through
+                    match args {
+                        Cons(left, Cons(right, Nil)) => {
+                            let mid_state: Term = make_state_var(counter)
+                            let left_t: Term = transform_dcg_embedded(left, in_state, mid_state, counter + 1)
+                            let right_t: Term = transform_dcg_embedded(right, mid_state, out_state, counter + 50)
+                            return Compound(",", Cons(left_t, Cons(right_t, Nil)))
+                        }
+                        _ => { return t }
+                    }
+                }
+            }
+            Atom(name) => {
+                if name == "true" {
+                    return Compound("=", Cons(in_state, Cons(out_state, Nil)))
+                }
+            }
+            _ => {}
+        }
+        return t
+    }
+
+/// Create a state variable with the given index.
+let make_state_var: fn(i64) -> Term = fn(n: i64) -> Term {
+    return Var("_S" + int_to_string(n))
+}
+
+/// Convert a list of terms to a list term with a tail variable.
+/// [a, b, c] with tail T becomes .(a, .(b, .(c, T)))
+let terms_to_list_with_tail: fn(List[Term], Term) -> Term =
+    fn(terms: List[Term], tail: Term) -> Term {
+        match terms {
+            Nil => { return tail }
+            Cons(head, rest) => {
+                let rest_term: Term = terms_to_list_with_tail(rest, tail)
+                return Compound(LIST_CONS, Cons(head, Cons(rest_term, Nil)))
+            }
+        }
+    }
+
+/// Check if a list is empty.
+let list_is_empty[T]: fn(List[T]) -> bool = fn(lst: List[T]) -> bool {
+    match lst {
+        Nil => { return true }
+        _ => { return false }
+    }
+}
+
+/// Check if the body is effectively empty.
+let is_empty_body: fn(List[Term]) -> bool = fn(body: List[Term]) -> bool {
+    match body {
+        Nil => { return true }
+        _ => { return false }
+    }
+}
+
+/// Append two lists of terms.
+let append_term_lists: fn(List[Term], List[Term]) -> List[Term] =
+    fn(a: List[Term], b: List[Term]) -> List[Term] {
+        match a {
+            Nil => { return b }
+            Cons(head, tail) => {
+                return Cons(head, append_term_lists(tail, b))
+            }
+        }
+    }
+
+/// Append a list of terms with Term list (for args).
+let append_terms: fn(List[Term], List[Term]) -> List[Term] =
+    fn(a: List[Term], b: List[Term]) -> List[Term] {
+        match a {
+            Nil => { return b }
+            Cons(head, tail) => {
+                return Cons(head, append_terms(tail, b))
+            }
+        }
+    }
+
+/// Append a single term to a list.
+let append_term: fn(List[Term], Term) -> List[Term] =
+    fn(lst: List[Term], t: Term) -> List[Term] {
+        match lst {
+            Nil => { return Cons(t, Nil) }
+            Cons(head, tail) => {
+                return Cons(head, append_term(tail, t))
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
 // Clause Parsing
 // -----------------------------------------------------------------------------
 
@@ -837,10 +1387,46 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                                     }
                                 }
                             }
+                            TokArrow => {
+                                // DCG rule: head --> body.
+                                let state3: ParserState = advance(state2)
+                                let dcg_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state3)
+                                match dcg_result {
+                                    Err(e) => { return Err(e) }
+                                    Ok(dcg_pair) => {
+                                        let state4: ParserState = dcg_pair.0
+                                        // Expect '.'
+                                        match current_token(state4) {
+                                            Some(dot_tok) => {
+                                                match dot_tok.token {
+                                                    TokDot => {
+                                                        let state5: ParserState = advance(state4)
+                                                        let transformed: Clause = transform_dcg_rule(head, dcg_pair.1, loc)
+                                                        return Ok((state5, transformed))
+                                                    }
+                                                    _ => {
+                                                        return Err(UnexpectedToken {
+                                                            found: dot_tok.token,
+                                                            expected: "'.'",
+                                                            position: dot_tok.position
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                            None => {
+                                                return Err(UnexpectedEOF {
+                                                    expected: "'.'",
+                                                    position: state4.position
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             _ => {
                                 return Err(UnexpectedToken {
                                     found: t.token,
-                                    expected: "'.' or ':-'",
+                                    expected: "'.' or ':-' or '-->'",
                                     position: t.position
                                 })
                             }

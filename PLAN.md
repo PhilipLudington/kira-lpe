@@ -219,9 +219,9 @@ A Prolog-style logic programming interpreter in Kira.
 - [x] Implement `see/1`, `seen/0`, `tell/1`, `told/0`
 
 ### 6.4 DCG Support
-- [ ] Parse `-->` rules
-- [ ] Transform DCG to regular clauses
-- [ ] Implement `phrase/2`, `phrase/3`
+- [x] Parse `-->` rules
+- [x] Transform DCG to regular clauses
+- [x] Implement `phrase/2`, `phrase/3`
 
 ---
 
@@ -246,7 +246,8 @@ logic/
 │   ├── meta.ki
 │   ├── control.ki
 │   ├── dynamic.ki
-│   └── io.ki
+│   ├── io.ki
+│   └── grammar.ki        # DCG builtins (phrase/2, phrase/3)
 ├── parser/
 │   ├── lexer.ki
 │   ├── parser.ki
@@ -266,13 +267,15 @@ tests/
 ├── test_meta.ki
 ├── test_dynamic.ki
 ├── test_cut_negation.ki
-└── test_io.ki            # I/O predicate tests
+├── test_io.ki            # I/O predicate tests
+└── test_dcg.ki           # DCG parsing and transformation tests
 
 examples/
 ├── family.pl
 ├── lists.pl
 ├── arithmetic.pl
-└── puzzles.pl
+├── puzzles.pl
+└── grammar.pl            # DCG examples
 ```
 
 ---
@@ -312,6 +315,14 @@ examples/
 - Use `nl` for newlines
 - Use `read/1` to read terms from input
 - Use `see/1`, `seen`, `tell/1`, `told` for stream control
+
+### After Phase 6.4
+- Parse DCG rules with `-->` operator
+- Define grammars: `sentence --> noun_phrase, verb_phrase.`
+- Use terminals: `det --> [the].`
+- Use braced goals: `expr(V) --> [N], {V is N * 2}.`
+- Call DCG rules with `phrase/2`: `phrase(sentence, [the, cat, sat]).`
+- Get remainder with `phrase/3`: `phrase(np, [the, cat, ran], Rest).`
 
 ---
 

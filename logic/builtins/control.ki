@@ -13,6 +13,7 @@ import logic.builtins.arithmetic
 import logic.builtins.lists
 import logic.builtins.meta
 import logic.builtins.io
+import logic.builtins.grammar
 
 // -----------------------------------------------------------------------------
 // Types
@@ -156,7 +157,16 @@ pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
                                         match meta_result {
                                             BNotBuiltin => {
                                                 // Try I/O builtins
-                                                return try_io_builtin(goal, rest_goals, subst)
+                                                let io_result: BuiltinResult = try_io_builtin(goal, rest_goals, subst)
+                                                match io_result {
+                                                    BNotBuiltin => {
+                                                        // Try grammar/DCG builtins (phrase/2, phrase/3)
+                                                        return try_grammar_builtin_wrapped(goal, rest_goals, subst)
+                                                    }
+                                                    _ => {
+                                                        return io_result
+                                                    }
+                                                }
                                             }
                                             _ => {
                                                 return meta_result
@@ -262,6 +272,30 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
     }
     return result
 }
+
+// -----------------------------------------------------------------------------
+// Grammar Builtin Wrapper
+// -----------------------------------------------------------------------------
+
+/// Wrapper to convert GrammarBuiltinResult to BuiltinResult.
+let try_grammar_builtin_wrapped: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let result: GrammarBuiltinResult = try_grammar_builtin(goal, rest_goals, subst)
+        match result {
+            GBSuccess(goals, new_subst) => {
+                return BSuccess(goals, new_subst)
+            }
+            GBFailure => {
+                return BFailure
+            }
+            GBNotBuiltin => {
+                return BNotBuiltin
+            }
+            GBError(msg) => {
+                return BError(msg)
+            }
+        }
+    }
 
 // -----------------------------------------------------------------------------
 // Builtin Implementations
