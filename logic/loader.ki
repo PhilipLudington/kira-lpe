@@ -18,8 +18,8 @@ import logic.parser.lexer
 /// Errors that can occur during file loading.
 pub type LoadError =
     | FileNotFound(string)
-    | IoError { path: string, message: string }
-    | ParseError { path: string, error: ParseError }
+    | IoReadError { path: string, message: string }
+    | ParseFailed { path: string, error: ParseError }
 
 /// Convert a load error to a human-readable string.
 pub let load_error_to_string: fn(LoadError) -> string = fn(err: LoadError) -> string {
@@ -27,10 +27,10 @@ pub let load_error_to_string: fn(LoadError) -> string = fn(err: LoadError) -> st
         FileNotFound(path) => {
             return "File not found: " + path
         }
-        IoError { path: p, message: m } => {
+        IoReadError { path: p, message: m } => {
             return "IO error reading '" + p + "': " + m
         }
-        ParseError { path: p, error: e } => {
+        ParseFailed { path: p, error: e } => {
             return "Parse error in '" + p + "': " + parse_error_to_string(e)
         }
     }
@@ -42,8 +42,8 @@ pub let load_error_to_string: fn(LoadError) -> string = fn(err: LoadError) -> st
 
 /// Read the contents of a file.
 /// Returns the file contents as a string, or a LoadError if the file cannot be read.
-effect fn read_file_contents(path: string) -> IO[Result[string, LoadError]] {
-    let result: Result[string, IoError] = std.fs.read_file(path)
+effect fn read_file_contents(path: string) -> Result[string, LoadError] {
+    let result: Result[string, string] = std.fs.read_file(path)
     match result {
         Ok(content) => {
             return Ok(content)
@@ -53,31 +53,21 @@ effect fn read_file_contents(path: string) -> IO[Result[string, LoadError]] {
             if is_file_not_found_error(e) {
                 return Err(FileNotFound(path))
             }
-            return Err(IoError { path: path, message: io_error_to_string(e) })
+            return Err(IoReadError { path: path, message: e })
         }
     }
 }
 
-/// Check if an IO error indicates a file was not found.
-let is_file_not_found_error: fn(IoError) -> bool = fn(e: IoError) -> bool {
-    // This will depend on how Kira represents IO errors.
-    // For now, we check the error message for common patterns.
-    let msg: string = io_error_to_string(e)
+/// Check if an IO error message indicates a file was not found.
+let is_file_not_found_error: fn(string) -> bool = fn(msg: string) -> bool {
     return contains(msg, "not found") or contains(msg, "No such file")
-}
-
-/// Convert an IO error to a string.
-let io_error_to_string: fn(IoError) -> string = fn(e: IoError) -> string {
-    // This will depend on how Kira represents IO errors.
-    // Placeholder implementation.
-    return std.io.error_to_string(e)
 }
 
 /// Load a program from a file.
 /// Reads the file, parses its contents as clauses, and returns a Program.
-pub effect fn load_file(path: string) -> IO[Result[Program, LoadError]] {
+pub effect fn load_file(path: string) -> Result[Program, LoadError] {
     // Read file contents
-    let content_result: Result[string, LoadError] = read_file_contents(path)?
+    let content_result: Result[string, LoadError] = read_file_contents(path)
     match content_result {
         Err(e) => {
             return Err(e)
@@ -87,7 +77,7 @@ pub effect fn load_file(path: string) -> IO[Result[Program, LoadError]] {
             let parse_result: Result[List[Clause], ParseError] = parse_program_string(content)
             match parse_result {
                 Err(e) => {
-                    return Err(ParseError { path: path, error: e })
+                    return Err(ParseFailed { path: path, error: e })
                 }
                 Ok(clauses) => {
                     return Ok(make_program(clauses))
@@ -99,8 +89,8 @@ pub effect fn load_file(path: string) -> IO[Result[Program, LoadError]] {
 
 /// Load a file and merge its clauses into an existing program.
 /// New clauses are added to the end of the existing program.
-pub effect fn consult(path: string, existing: Program) -> IO[Result[Program, LoadError]] {
-    let loaded_result: Result[Program, LoadError] = load_file(path)?
+pub effect fn consult(path: string, existing: Program) -> Result[Program, LoadError] {
+    let loaded_result: Result[Program, LoadError] = load_file(path)
     match loaded_result {
         Err(e) => {
             return Err(e)
@@ -113,7 +103,7 @@ pub effect fn consult(path: string, existing: Program) -> IO[Result[Program, Loa
 
 /// Load multiple files and merge them into an existing program.
 /// Files are loaded in order, and their clauses are appended to the program.
-pub effect fn consult_all(paths: List[string], existing: Program) -> IO[Result[Program, LoadError]] {
+pub effect fn consult_all(paths: List[string], existing: Program) -> Result[Program, LoadError] {
     var prog: Program = existing
     var remaining: List[string] = paths
 
@@ -123,7 +113,7 @@ pub effect fn consult_all(paths: List[string], existing: Program) -> IO[Result[P
                 return Ok(prog)
             }
             Cons(path, rest) => {
-                let result: Result[Program, LoadError] = consult(path, prog)?
+                let result: Result[Program, LoadError] = consult(path, prog)
                 match result {
                     Err(e) => {
                         return Err(e)
@@ -271,7 +261,10 @@ let matches_at: fn(string, string, i64) -> bool = fn(haystack: string, needle: s
 
 /// Get substring from position to end.
 let substring_from: fn(string, i64) -> string = fn(s: string, start: i64) -> string {
-    return std.string.substring(s, start, string_length(s))
+    match std.string.substring(s, start, string_length(s)) {
+        Some(result) => { return result }
+        None => { return "" }
+    }
 }
 
 /// Get the length of a string.
@@ -281,5 +274,8 @@ let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
 
 /// Get character at position.
 let char_at: fn(string, i64) -> char = fn(s: string, pos: i64) -> char {
-    return std.string.char_at(s, pos)
+    match std.string.char_at(s, pos) {
+        Some(c) => { return c }
+        None => { return '\0' }
+    }
 }

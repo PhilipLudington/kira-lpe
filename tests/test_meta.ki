@@ -241,12 +241,12 @@ let test_atom_atom: fn() -> void = fn() -> void {
     return
 }
 
-let test_atom_empty_list: fn() -> void = fn() -> void {
+let test_atom_empty_list_atom: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: atom([])
     let query: Goals = Cons(
-        Compound("atom", Cons(Atom(EMPTY_LIST), Nil)),
+        Compound("atom", Cons(Atom(empty_list_atom), Nil)),
         Nil
     )
 
@@ -496,7 +496,7 @@ let test_is_list_empty: fn() -> void = fn() -> void {
 
     // Query: is_list([])
     let query: Goals = Cons(
-        Compound("is_list", Cons(Atom(EMPTY_LIST), Nil)),
+        Compound("is_list", Cons(Atom(empty_list_atom), Nil)),
         Nil
     )
 
@@ -550,7 +550,7 @@ let test_is_list_improper_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: is_list([1 | foo]) - improper list
-    let improper: Term = Compound(LIST_CONS, Cons(Num(1), Cons(Atom("foo"), Nil)))
+    let improper: Term = Compound(list_cons, Cons(Num(1), Cons(Atom("foo"), Nil)))
     let query: Goals = Cons(
         Compound("is_list", Cons(improper, Nil)),
         Nil

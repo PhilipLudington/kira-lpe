@@ -490,9 +490,9 @@ let parse_infix_operators: fn(ParserState, Term) -> Result[(ParserState, Term), 
                         match right_result {
                             Err(e) => { return Err(e) }
                             Ok(right_pair) => {
-                                let compound: Term = Compound(op, Cons(left, Cons(right_pair.1, Nil)))
+                                let comp: Term = Compound(op, Cons(left, Cons(right_pair.1, Nil)))
                                 // Continue parsing for right-associativity or chained operators
-                                return parse_infix_operators(right_pair.0, compound)
+                                return parse_infix_operators(right_pair.0, comp)
                             }
                         }
                     }
@@ -512,37 +512,37 @@ let operator_precedence: fn(string) -> i64 = fn(op: string) -> i64 {
     // Lower number = lower precedence (binds looser)
     match op {
         // Comparison operators (low precedence)
-        "=" => { return 700 }
-        "\\=" => { return 700 }
-        "==" => { return 700 }
-        "\\==" => { return 700 }
-        "@<" => { return 700 }
-        "@>" => { return 700 }
-        "@=<" => { return 700 }
-        "@>=" => { return 700 }
-        "=.." => { return 700 }
-        "is" => { return 700 }
-        "<" => { return 700 }
-        ">" => { return 700 }
-        "=<" => { return 700 }
-        ">=" => { return 700 }
-        "=:=" => { return 700 }
-        "=\\=" => { return 700 }
+        "=" => { return 700i64 }
+        "\\=" => { return 700i64 }
+        "==" => { return 700i64 }
+        "\\==" => { return 700i64 }
+        "@<" => { return 700i64 }
+        "@>" => { return 700i64 }
+        "@=<" => { return 700i64 }
+        "@>=" => { return 700i64 }
+        "=.." => { return 700i64 }
+        "is" => { return 700i64 }
+        "<" => { return 700i64 }
+        ">" => { return 700i64 }
+        "=<" => { return 700i64 }
+        ">=" => { return 700i64 }
+        "=:=" => { return 700i64 }
+        "=\\=" => { return 700i64 }
 
         // Arithmetic (medium precedence)
-        "+" => { return 500 }
-        "-" => { return 500 }
-        "*" => { return 400 }
-        "/" => { return 400 }
-        "//" => { return 400 }
-        "mod" => { return 400 }
-        "rem" => { return 400 }
-        "^" => { return 200 }
+        "+" => { return 500i64 }
+        "-" => { return 500i64 }
+        "*" => { return 400i64 }
+        "/" => { return 400i64 }
+        "//" => { return 400i64 }
+        "mod" => { return 400i64 }
+        "rem" => { return 400i64 }
+        "^" => { return 200i64 }
 
         // Other
-        ":" => { return 600 }
+        ":" => { return 600i64 }
 
-        _ => { return 0 }
+        _ => { return 0i64 }
     }
 }
 
@@ -665,7 +665,7 @@ let parse_list: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
                     TokRBracket => {
                         // Empty list: []
                         let state3: ParserState = advance(state2)
-                        return Ok((state3, Atom(EMPTY_LIST)))
+                        return Ok((state3, Atom(empty_list_atom)))
                     }
                     _ => {
                         // Non-empty list - parse elements
@@ -699,7 +699,7 @@ let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseErr
                             TokRBracket => {
                                 // Single element list: [a]
                                 let state3: ParserState = advance(state2)
-                                let list_term: Term = cons(first_elem, Atom(EMPTY_LIST))
+                                let list_term: Term = cons(first_elem, Atom(empty_list_atom))
                                 return Ok((state3, list_term))
                             }
                             TokComma => {
@@ -980,13 +980,13 @@ let parse_dcg_goal: fn(ParserState) -> Result[(ParserState, DcgGoal), ParseError
 let term_to_term_list: fn(Term) -> List[Term] = fn(t: Term) -> List[Term] {
     match t {
         Atom(name) => {
-            if name == EMPTY_LIST {
+            if name == empty_list_atom {
                 return Nil
             }
             return Nil
         }
         Compound(functor, args) => {
-            if functor == LIST_CONS {
+            if functor == list_cons {
                 match args {
                     Cons(head, Cons(tail, Nil)) => {
                         let rest: List[Term] = term_to_term_list(tail)
@@ -1266,13 +1266,13 @@ let terms_to_list_with_tail: fn(List[Term], Term) -> Term =
             Nil => { return tail }
             Cons(head, rest) => {
                 let rest_term: Term = terms_to_list_with_tail(rest, tail)
-                return Compound(LIST_CONS, Cons(head, Cons(rest_term, Nil)))
+                return Compound(list_cons, Cons(head, Cons(rest_term, Nil)))
             }
         }
     }
 
 /// Check if a list is empty.
-let list_is_empty[T]: fn(List[T]) -> bool = fn(lst: List[T]) -> bool {
+let list_is_empty: fn(List[Term]) -> bool = fn(lst: List[Term]) -> bool {
     match lst {
         Nil => { return true }
         _ => { return false }
@@ -1543,7 +1543,7 @@ let parse_program: fn(ParserState) -> Result[List[Clause], ParseError] =
 // -----------------------------------------------------------------------------
 
 let cons: fn(Term, Term) -> Term = fn(head: Term, tail: Term) -> Term {
-    return Compound(LIST_CONS, Cons(head, Cons(tail, Nil)))
+    return Compound(list_cons, Cons(head, Cons(tail, Nil)))
 }
 
 // -----------------------------------------------------------------------------
@@ -1557,22 +1557,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {

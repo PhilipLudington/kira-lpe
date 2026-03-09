@@ -42,8 +42,8 @@ let has_predicate: fn(Program, string, i64) -> bool =
         loop {
             match clauses {
                 Nil => { return false }
-                Cons(clause, rest) => {
-                    match clause_predicate_info(clause) {
+                Cons(cl, rest) => {
+                    match clause_predicate_info(cl) {
                         Some((n, a)) => {
                             if n == name and a == arity {
                                 return true
@@ -392,7 +392,7 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
         if num == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = num % 10
         result = digit_char(digit) + result
         num = num / 10
     }

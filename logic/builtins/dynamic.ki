@@ -38,7 +38,7 @@ type Goals = List[Term]
 /// - retract/1: Remove matching clause from program
 /// - abolish/1: Remove all clauses for a predicate (not yet implemented)
 pub let try_dynamic_builtin: fn(Term, Goals, Substitution, Program) -> BuiltinResult =
-    fn(goal: Term, rest_goals: Goals, subst: Substitution, program: Program) -> BuiltinResult {
+    fn(goal: Term, rest_goals: Goals, subst: Substitution, prog: Program) -> BuiltinResult {
         // Walk the goal to resolve any bound variables
         let walked_goal: Term = walk(subst, goal)
 
@@ -55,7 +55,7 @@ pub let try_dynamic_builtin: fn(Term, Goals, Substitution, Program) -> BuiltinRe
                         return dispatch_assert(args, rest_goals, subst, true)
                     }
                     "retract" => {
-                        return dispatch_retract(args, rest_goals, subst, program)
+                        return dispatch_retract(args, rest_goals, subst, prog)
                     }
                     _ => {
                         return BNotBuiltin
@@ -103,22 +103,22 @@ let dispatch_assert: fn(List[Term], Goals, Substitution, bool) -> BuiltinResult 
 let builtin_assert: fn(Term, Goals, Substitution, bool) -> BuiltinResult =
     fn(term_arg: Term, rest_goals: Goals, subst: Substitution, at_start: bool) -> BuiltinResult {
         // Apply the substitution to get the actual term to assert
-        let term: Term = apply(subst, term_arg)
+        let t: Term = apply(subst, term_arg)
 
         // Convert the term to a clause
-        match term_to_clause(term) {
-            Some(clause) => {
+        match term_to_clause(t) {
+            Some(cl) => {
                 // Validate the clause head
-                match validate_clause_head(clause.head) {
+                match validate_clause_head(cl.head) {
                     Some(err) => {
                         return BError(err)
                     }
                     None => {
                         // Create the appropriate modification
                         let modification: ProgramModification = if at_start {
-                            AddClauseStart(clause)
+                            AddClauseStart(cl)
                         } else {
-                            AddClauseEnd(clause)
+                            AddClauseEnd(cl)
                         }
                         return BModifyProgram(rest_goals, subst, modification)
                     }
@@ -132,8 +132,8 @@ let builtin_assert: fn(Term, Goals, Substitution, bool) -> BuiltinResult =
 
 /// Convert a term to a clause.
 /// Handles both facts (just a term) and rules (Head :- Body).
-let term_to_clause: fn(Term) -> Option[Clause] = fn(term: Term) -> Option[Clause] {
-    match term {
+let term_to_clause: fn(Term) -> Option[Clause] = fn(t: Term) -> Option[Clause] {
+    match t {
         // Rule: (Head :- Body) represented as Compound(":-", [Head, Body])
         Compound(functor, args) => {
             if functor == ":-" {
@@ -149,11 +149,11 @@ let term_to_clause: fn(Term) -> Option[Clause] = fn(term: Term) -> Option[Clause
                 }
             }
             // Regular compound term - it's a fact
-            return Some(make_fact(term))
+            return Some(make_fact(t))
         }
         // Atom - it's a fact
         Atom(_) => {
-            return Some(make_fact(term))
+            return Some(make_fact(t))
         }
         // Variables and numbers can't be clause heads
         Var(_) => {
@@ -214,10 +214,10 @@ let validate_clause_head: fn(Term) -> Option[string] = fn(head: Term) -> Option[
 
 /// Dispatch retract with argument extraction.
 let dispatch_retract: fn(List[Term], Goals, Substitution, Program) -> BuiltinResult =
-    fn(args: List[Term], rest_goals: Goals, subst: Substitution, program: Program) -> BuiltinResult {
+    fn(args: List[Term], rest_goals: Goals, subst: Substitution, prog: Program) -> BuiltinResult {
         match args {
             Cons(arg, Nil) => {
-                return builtin_retract(arg, rest_goals, subst, program)
+                return builtin_retract(arg, rest_goals, subst, prog)
             }
             _ => {
                 let arity: i64 = count_args(args)
@@ -240,7 +240,7 @@ let dispatch_retract: fn(List[Term], Goals, Substitution, Program) -> BuiltinRes
 ///   ?- retract(likes(bob, _)).         % Remove any likes(bob, _) fact
 ///   ?- retract((bigger(_, _) :- _)).   % Remove any bigger/2 rule
 let builtin_retract: fn(Term, Goals, Substitution, Program) -> BuiltinResult =
-    fn(pattern_arg: Term, rest_goals: Goals, subst: Substitution, program: Program) -> BuiltinResult {
+    fn(pattern_arg: Term, rest_goals: Goals, subst: Substitution, prog: Program) -> BuiltinResult {
         // Apply the substitution to get the pattern
         let pattern: Term = apply(subst, pattern_arg)
 
@@ -248,7 +248,7 @@ let builtin_retract: fn(Term, Goals, Substitution, Program) -> BuiltinResult =
         match term_to_clause_pattern(pattern) {
             Some((head_pattern, body_pattern)) => {
                 // Find all matching clauses
-                let matches: List[RetractMatch] = find_matching_clauses(program, head_pattern, body_pattern, subst)
+                let matches: List[RetractMatch] = find_matching_clauses(prog, head_pattern, body_pattern, subst)
 
                 match matches {
                     Nil => {
@@ -288,8 +288,8 @@ type RetractMatch = {
 
 /// Convert a term to a clause pattern (head pattern and optional body pattern).
 let term_to_clause_pattern: fn(Term) -> Option[(Term, Option[Term])] =
-    fn(term: Term) -> Option[(Term, Option[Term])] {
-        match term {
+    fn(t: Term) -> Option[(Term, Option[Term])] {
+        match t {
             // Rule pattern: (Head :- Body)
             Compound(functor, args) => {
                 if functor == ":-" {
@@ -303,15 +303,15 @@ let term_to_clause_pattern: fn(Term) -> Option[(Term, Option[Term])] =
                     }
                 }
                 // Fact pattern
-                return Some((term, None))
+                return Some((t, None))
             }
             // Atom - fact pattern
             Atom(_) => {
-                return Some((term, None))
+                return Some((t, None))
             }
             // Variables can match any clause
             Var(_) => {
-                return Some((term, None))
+                return Some((t, None))
             }
             // Numbers can't be clause heads
             Num(_) => {
@@ -322,9 +322,9 @@ let term_to_clause_pattern: fn(Term) -> Option[(Term, Option[Term])] =
 
 /// Find all clauses that match the given pattern.
 let find_matching_clauses: fn(Program, Term, Option[Term], Substitution) -> List[RetractMatch] =
-    fn(program: Program, head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> List[RetractMatch] {
+    fn(prog: Program, head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> List[RetractMatch] {
         // Get all clauses from the program
-        let all_clauses: List[Clause] = program.clauses
+        let all_clauses: List[Clause] = prog.clauses
         return filter_matching_clauses(all_clauses, head_pattern, body_pattern, base_subst)
     }
 
@@ -335,14 +335,14 @@ let filter_matching_clauses: fn(List[Clause], Term, Option[Term], Substitution) 
             Nil => {
                 return Nil
             }
-            Cons(clause, rest) => {
+            Cons(cl, rest) => {
                 let rest_matches: List[RetractMatch] = filter_matching_clauses(rest, head_pattern, body_pattern, base_subst)
 
                 // Try to match this clause
-                match try_match_clause(clause, head_pattern, body_pattern, base_subst) {
+                match try_match_clause(cl, head_pattern, body_pattern, base_subst) {
                     Some(new_subst) => {
                         let match_entry: RetractMatch = RetractMatch {
-                            clause: clause,
+                            clause: cl,
                             new_subst: new_subst
                         }
                         return Cons(match_entry, rest_matches)
@@ -358,9 +358,9 @@ let filter_matching_clauses: fn(List[Clause], Term, Option[Term], Substitution) 
 /// Try to match a clause against the pattern.
 /// Returns the new substitution if successful.
 let try_match_clause: fn(Clause, Term, Option[Term], Substitution) -> Option[Substitution] =
-    fn(clause: Clause, head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> Option[Substitution] {
+    fn(cl: Clause, head_pattern: Term, body_pattern: Option[Term], base_subst: Substitution) -> Option[Substitution] {
         // First, try to unify the head
-        match unify(head_pattern, clause.head, base_subst) {
+        match unify(head_pattern, cl.head, base_subst) {
             None => {
                 return None
             }
@@ -373,7 +373,7 @@ let try_match_clause: fn(Clause, Term, Option[Term], Substitution) -> Option[Sub
                     }
                     Some(body_term) => {
                         // Convert clause body to a term for matching
-                        let clause_body_term: Term = goals_to_body_term(clause.body)
+                        let clause_body_term: Term = goals_to_body_term(cl.body)
                         match unify(body_term, clause_body_term, head_subst) {
                             None => {
                                 return None
@@ -381,9 +381,15 @@ let try_match_clause: fn(Clause, Term, Option[Term], Substitution) -> Option[Sub
                             Some(full_subst) => {
                                 return Some(full_subst)
                             }
+                            _ => {
+                                return None
+                            }
                         }
                     }
                 }
+            }
+            _ => {
+                return None
             }
         }
     }
@@ -463,15 +469,15 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
         return "0"
     }
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
     loop {
-        if num == 0 { break }
-        let digit: i64 = num mod 10
+        if value == 0 { break }
+        let digit: i64 = value % 10
         let char: string = match digit {
             0 => { "0" }
             1 => { "1" }
@@ -485,7 +491,7 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
             _ => { "9" }
         }
         result = char + result
-        num = num / 10
+        value = value / 10
     }
     if is_negative {
         result = "-" + result

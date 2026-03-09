@@ -11,7 +11,6 @@ import logic.term
 import logic.substitution
 import logic.unify
 import logic.builtins.control
-import logic.error
 
 // -----------------------------------------------------------------------------
 // Types
@@ -48,6 +47,7 @@ pub let arith_error_kind_to_string: fn(ArithErrorKind) -> string =
                 return o + " operator requires " + int_to_string(e) +
                        " argument(s), got " + int_to_string(f)
             }
+            _ => { return "Unknown arithmetic error" }
         }
     }
 
@@ -78,8 +78,8 @@ type Goals = List[Term]
 ///   eval_arith(Num(42)) = ArithOk(42)
 ///   eval_arith(Compound("+", [Num(2), Num(3)])) = ArithOk(5)
 ///   eval_arith(Var("X")) = ArithError(AEUnboundVariable { name: "X" })
-pub let eval_arith: fn(Term) -> ArithResult = fn(term: Term) -> ArithResult {
-    match term {
+pub let eval_arith: fn(Term) -> ArithResult = fn(t: Term) -> ArithResult {
+    match t {
         Num(n) => {
             return ArithOk(n)
         }
@@ -91,6 +91,9 @@ pub let eval_arith: fn(Term) -> ArithResult = fn(term: Term) -> ArithResult {
         }
         Compound(op, args) => {
             return eval_compound(op, args)
+        }
+        _ => {
+            return ArithError(AENonNumericValue { description: "unknown term" })
         }
     }
 }
@@ -122,8 +125,8 @@ let eval_compound: fn(string, List[Term]) -> ArithResult =
 let eval_binary_op: fn(List[Term], string, fn(i64, i64) -> i64) -> ArithResult =
     fn(args: List[Term], op_name: string, op: fn(i64, i64) -> i64) -> ArithResult {
         let arity: i64 = list_length_terms(args)
-        if arity != 2 {
-            return ArithError(AEArityMismatch { op: op_name, expected: 2, found: arity })
+        if arity != 2i64 {
+            return ArithError(AEArityMismatch { op: op_name, expected: 2i64, found: arity })
         }
         match args {
             Cons(arg1, Cons(arg2, Nil)) => {
@@ -135,27 +138,30 @@ let eval_binary_op: fn(List[Term], string, fn(i64, i64) -> i64) -> ArithResult =
                             ArithOk(v2) => {
                                 return ArithOk(op(v1, v2))
                             }
+                            _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                         }
                     }
+                    _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                 }
             }
             _ => {
-                return ArithError(AEArityMismatch { op: op_name, expected: 2, found: arity })
+                return ArithError(AEArityMismatch { op: op_name, expected: 2i64, found: arity })
             }
         }
     }
 
 /// Get the length of a term list.
 let list_length_terms: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0i64
     var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, rest) => {
-                count = count + 1
+                count = count + 1i64
                 current = rest
             }
+            _ => { break }
         }
     }
     return count
@@ -170,6 +176,7 @@ let eval_minus: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithRes
             match eval_arith(arg) {
                 ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v) => { return ArithOk(-v) }
+                _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
             }
         }
         // Binary minus: X - Y
@@ -180,13 +187,15 @@ let eval_minus: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithRes
                     match eval_arith(arg2) {
                         ArithError(kind) => { return ArithError(kind) }
                         ArithOk(v2) => { return ArithOk(v1 - v2) }
+                        _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                     }
                 }
+                _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
             }
         }
         _ => {
             // - accepts 1 or 2 args, so report expected as 2 if arity > 2
-            return ArithError(AEArityMismatch { op: "-", expected: 2, found: arity })
+            return ArithError(AEArityMismatch { op: "-", expected: 2i64, found: arity })
         }
     }
 }
@@ -203,17 +212,19 @@ let eval_div: fn(List[Term], string) -> ArithResult =
                         match eval_arith(arg2) {
                             ArithError(kind) => { return ArithError(kind) }
                             ArithOk(v2) => {
-                                if v2 == 0 {
+                                if v2 == 0i64 {
                                     return ArithError(AEDivisionByZero)
                                 }
                                 return ArithOk(v1 / v2)
                             }
+                            _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                         }
                     }
+                    _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                 }
             }
             _ => {
-                return ArithError(AEArityMismatch { op: op_name, expected: 2, found: arity })
+                return ArithError(AEArityMismatch { op: op_name, expected: 2i64, found: arity })
             }
         }
     }
@@ -229,17 +240,19 @@ let eval_mod: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResul
                     match eval_arith(arg2) {
                         ArithError(kind) => { return ArithError(kind) }
                         ArithOk(v2) => {
-                            if v2 == 0 {
+                            if v2 == 0i64 {
                                 return ArithError(AEModuloByZero)
                             }
-                            return ArithOk(v1 mod v2)
+                            return ArithOk(v1 % v2)
                         }
+                        _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                     }
                 }
+                _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
             }
         }
         _ => {
-            return ArithError(AEArityMismatch { op: "mod", expected: 2, found: arity })
+            return ArithError(AEArityMismatch { op: "mod", expected: 2i64, found: arity })
         }
     }
 }
@@ -255,17 +268,19 @@ let eval_power: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithRes
                     match eval_arith(arg2) {
                         ArithError(kind) => { return ArithError(kind) }
                         ArithOk(exp) => {
-                            if exp < 0 {
+                            if exp < 0i64 {
                                 return ArithError(AENegativeExponent)
                             }
                             return ArithOk(int_power(base, exp))
                         }
+                        _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
                     }
                 }
+                _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
             }
         }
         _ => {
-            return ArithError(AEArityMismatch { op: "^", expected: 2, found: arity })
+            return ArithError(AEArityMismatch { op: "^", expected: 2i64, found: arity })
         }
     }
 }
@@ -278,15 +293,16 @@ let eval_abs: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResul
             match eval_arith(arg) {
                 ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v) => {
-                    if v < 0 {
+                    if v < 0i64 {
                         return ArithOk(-v)
                     }
                     return ArithOk(v)
                 }
+                _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
             }
         }
         _ => {
-            return ArithError(AEArityMismatch { op: "abs", expected: 1, found: arity })
+            return ArithError(AEArityMismatch { op: "abs", expected: 1i64, found: arity })
         }
     }
 }
@@ -299,18 +315,19 @@ let eval_sign: fn(List[Term]) -> ArithResult = fn(args: List[Term]) -> ArithResu
             match eval_arith(arg) {
                 ArithError(kind) => { return ArithError(kind) }
                 ArithOk(v) => {
-                    if v < 0 {
-                        return ArithOk(-1)
-                    } else if v > 0 {
-                        return ArithOk(1)
+                    if v < 0i64 {
+                        return ArithOk(-1i64)
+                    } else if v > 0i64 {
+                        return ArithOk(1i64)
                     } else {
-                        return ArithOk(0)
+                        return ArithOk(0i64)
                     }
                 }
+                _ => { return ArithError(AENonNumericValue { description: "unexpected result" }) }
             }
         }
         _ => {
-            return ArithError(AEArityMismatch { op: "sign", expected: 1, found: arity })
+            return ArithError(AEArityMismatch { op: "sign", expected: 1i64, found: arity })
         }
     }
 }
@@ -338,9 +355,9 @@ pub let builtin_is: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
             ArithError(kind) => {
                 return BError(arith_error_kind_to_string(kind))
             }
-            ArithOk(value) => {
+            ArithOk(v) => {
                 // Unify result term with computed value
-                let value_term: Term = Num(value)
+                let value_term: Term = Num(v)
                 match unify(result_term, value_term, subst) {
                     Some(new_subst) => {
                         return BSuccess(rest_goals, new_subst)
@@ -348,7 +365,13 @@ pub let builtin_is: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     None => {
                         return BFailure
                     }
+                    _ => {
+                        return BFailure
+                    }
                 }
+            }
+            _ => {
+                return BError("unexpected arithmetic result")
             }
         }
     }
@@ -417,7 +440,13 @@ let compare_arith: fn(Term, Term, Goals, Substitution, fn(i64, i64) -> bool) -> 
                             return BFailure
                         }
                     }
+                    _ => {
+                        return BError("unexpected arithmetic result")
+                    }
                 }
+            }
+            _ => {
+                return BError("unexpected arithmetic result")
             }
         }
     }
@@ -480,7 +509,7 @@ let dispatch_binary_arith: fn(List[Term], Goals, Substitution,
             _ => {
                 let err: ArithErrorKind = AEArityMismatch {
                     op: "arithmetic predicate",
-                    expected: 2,
+                    expected: 2i64,
                     found: arity
                 }
                 return BError(arith_error_kind_to_string(err))
@@ -521,21 +550,21 @@ pub let arith_result_to_string_debug: fn(ArithResult) -> string =
 
 /// Integer power (exponentiation).
 let int_power: fn(i64, i64) -> i64 = fn(base: i64, exp: i64) -> i64 {
-    if exp == 0 {
-        return 1
+    if exp == 0i64 {
+        return 1i64
     }
-    var result: i64 = 1
+    var result: i64 = 1i64
     var b: i64 = base
     var e: i64 = exp
     loop {
-        if e == 0 {
+        if e == 0i64 {
             break
         }
-        if e mod 2 == 1 {
+        if e % 2i64 == 1i64 {
             result = result * b
         }
         b = b * b
-        e = e / 2
+        e = e / 2i64
     }
     return result
 }
@@ -552,27 +581,27 @@ let max_i64: fn(i64, i64) -> i64 = fn(a: i64, b: i64) -> i64 {
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0i64 {
         return "0"
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0i64 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0i64 {
             break
         }
-        let digit: i64 = num mod 10
-        let char: string = digit_to_char(digit)
-        result = char + result
-        num = num / 10
+        let digit: i64 = value % 10i64
+        let ch: string = digit_to_char(digit)
+        result = ch + result
+        value = value / 10i64
     }
 
     if is_negative {
@@ -585,16 +614,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0i64 => { return "0" }
+        1i64 => { return "1" }
+        2i64 => { return "2" }
+        3i64 => { return "3" }
+        4i64 => { return "4" }
+        5i64 => { return "5" }
+        6i64 => { return "6" }
+        7i64 => { return "7" }
+        8i64 => { return "8" }
+        9i64 => { return "9" }
         _ => { return "?" }
     }
 }

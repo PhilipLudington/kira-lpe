@@ -106,8 +106,8 @@ pub let bind: fn(Substitution, string, Term) -> Substitution =
 ///   walk({}, X) = X
 ///   walk({X -> foo}, bar) = bar (bar is not a variable)
 pub let walk: fn(Substitution, Term) -> Term =
-    fn(subst: Substitution, term: Term) -> Term {
-        var current: Term = term
+    fn(subst: Substitution, t: Term) -> Term {
+        var current: Term = t
         loop {
             match current {
                 Var(name) => {
@@ -139,8 +139,8 @@ pub let walk: fn(Substitution, Term) -> Term =
 ///   apply({X -> Y}, foo(X, X)) = foo(Y, Y) (if Y is unbound)
 ///   apply({X -> foo(Y), Y -> 1}, X) = foo(1)
 pub let apply: fn(Substitution, Term) -> Term =
-    fn(subst: Substitution, term: Term) -> Term {
-        let walked: Term = walk(subst, term)
+    fn(subst: Substitution, t: Term) -> Term {
+        let walked: Term = walk(subst, t)
         match walked {
             Var(_) => {
                 // Unbound variable, return as-is

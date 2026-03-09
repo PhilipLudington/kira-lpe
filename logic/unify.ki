@@ -43,9 +43,9 @@ import logic.substitution
 ///   occurs_check("X", Compound("f", [Var("X")]), {}) = true
 ///   occurs_check("X", Var("Y"), {Y -> X}) = true (Y is bound to X)
 pub let occurs_check: fn(string, Term, Substitution) -> bool =
-    fn(var_name: string, term: Term, subst: Substitution) -> bool {
+    fn(var_name: string, t: Term, subst: Substitution) -> bool {
         // First walk the term to resolve any bound variables
-        let walked: Term = walk(subst, term)
+        let walked: Term = walk(subst, t)
 
         match walked {
             Var(v) => {

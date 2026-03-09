@@ -1,0 +1,13 @@
+[package]
+name = "builtins"
+
+[modules]
+arithmetic = "arithmetic.ki"
+control = "control.ki"
+dynamic = "dynamic.ki"
+grammar = "grammar.ki"
+io = "io.ki"
+lists = "lists.ki"
+meta = "meta.ki"
+sorting = "sorting.ki"
+dispatch = "dispatch.ki"

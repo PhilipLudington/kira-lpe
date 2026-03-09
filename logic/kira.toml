@@ -1,0 +1,17 @@
+[package]
+name = "logic"
+
+[modules]
+term = "term.ki"
+substitution = "substitution.ki"
+unify = "unify.ki"
+clause = "clause.ki"
+error = "error.ki"
+input = "input.ki"
+printer = "printer.ki"
+program = "program.ki"
+resolve = "resolve.ki"
+loader = "loader.ki"
+repl = "repl.ki"
+parser = "parser"
+builtins = "builtins"

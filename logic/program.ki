@@ -79,8 +79,8 @@ pub let make_program: fn(List[Clause]) -> Program =
         loop {
             match current {
                 Nil => { break }
-                Cons(clause, rest) => {
-                    prog = add_clause(prog, clause)
+                Cons(cl, rest) => {
+                    prog = add_clause(prog, cl)
                     current = rest
                 }
             }
@@ -102,9 +102,9 @@ pub let make_predicate_key: fn(string, i64) -> PredicateKey =
 /// Clauses are tried in order, so later clauses are tried after earlier ones.
 /// Also updates the clause index for fast lookup.
 pub let add_clause: fn(Program, Clause) -> Program =
-    fn(program: Program, clause: Clause) -> Program {
-        let new_clauses: List[Clause] = append_clause(program.clauses, clause)
-        let new_index: ClauseIndex = index_add_clause(program.index, clause)
+    fn(prog: Program, cl: Clause) -> Program {
+        let new_clauses: List[Clause] = append_clause(prog.clauses, cl)
+        let new_index: ClauseIndex = index_add_clause(prog.index, cl)
         return Program { clauses: new_clauses, index: new_index }
     }
 
@@ -112,21 +112,21 @@ pub let add_clause: fn(Program, Clause) -> Program =
 /// This clause will be tried before existing clauses.
 /// Note: This rebuilds the index to maintain clause order.
 pub let add_clause_first: fn(Program, Clause) -> Program =
-    fn(program: Program, clause: Clause) -> Program {
-        let new_clauses: List[Clause] = Cons(clause, program.clauses)
+    fn(prog: Program, cl: Clause) -> Program {
+        let new_clauses: List[Clause] = Cons(cl, prog.clauses)
         // Rebuild index with new clause order
         let new_index: ClauseIndex = build_index(new_clauses)
         return Program { clauses: new_clauses, index: new_index }
     }
 
 /// Get the number of clauses in the program.
-pub let clause_count: fn(Program) -> i64 = fn(program: Program) -> i64 {
-    return list_length(program.clauses)
+pub let clause_count: fn(Program) -> i64 = fn(prog: Program) -> i64 {
+    return list_length(prog.clauses)
 }
 
 /// Check if the program is empty.
-pub let is_empty_program: fn(Program) -> bool = fn(program: Program) -> bool {
-    match program.clauses {
+pub let is_empty_program: fn(Program) -> bool = fn(prog: Program) -> bool {
+    match prog.clauses {
         Nil => { return true }
         _ => { return false }
     }
@@ -137,8 +137,8 @@ pub let is_empty_program: fn(Program) -> bool = fn(program: Program) -> bool {
 /// Returns a new program with the clause removed.
 /// If the clause is not found, returns the program unchanged.
 pub let remove_clause: fn(Program, Clause) -> Program =
-    fn(program: Program, clause: Clause) -> Program {
-        let new_clauses: List[Clause] = remove_first_matching(program.clauses, clause)
+    fn(prog: Program, cl: Clause) -> Program {
+        let new_clauses: List[Clause] = remove_first_matching(prog.clauses, cl)
         // Rebuild the index since we removed a clause
         let new_index: ClauseIndex = build_index(new_clauses)
         return Program { clauses: new_clauses, index: new_index }
@@ -151,14 +151,14 @@ let remove_first_matching: fn(List[Clause], Clause) -> List[Clause] =
             Nil => {
                 return Nil
             }
-            Cons(clause, rest) => {
-                if clauses_equal(clause, target) {
+            Cons(cl, rest) => {
+                if clauses_equal(cl, target) {
                     // Found it - skip this clause, return rest
                     return rest
                 }
                 // Not a match - keep this clause and continue
                 let filtered_rest: List[Clause] = remove_first_matching(rest, target)
-                return Cons(clause, filtered_rest)
+                return Cons(cl, filtered_rest)
             }
         }
     }
@@ -209,7 +209,7 @@ let goals_equal: fn(List[Term], List[Term]) -> bool =
 ///   Goal: parent(tom, X)
 ///   Result: [parent(tom, bob), parent(tom, liz)]  (not alice clause)
 pub let matching_clauses: fn(Program, Term) -> List[Clause] =
-    fn(program: Program, goal: Term) -> List[Clause] {
+    fn(prog: Program, goal: Term) -> List[Clause] {
         match functor_arity(goal) {
             None => {
                 // Variables or numbers can't match clause heads
@@ -218,7 +218,7 @@ pub let matching_clauses: fn(Program, Term) -> List[Clause] =
             Some((goal_name, goal_arity)) => {
                 let pred_key: PredicateKey = PredicateKey { name: goal_name, arity: goal_arity }
                 let goal_arg_key: FirstArgKey = extract_first_arg_key(goal)
-                return index_lookup(program.index, pred_key, goal_arg_key)
+                return index_lookup(prog.index, pred_key, goal_arg_key)
             }
         }
     }
@@ -231,16 +231,16 @@ let filter_matching: fn(List[Clause], string, i64) -> List[Clause] =
             Nil => {
                 return Nil
             }
-            Cons(clause, rest) => {
+            Cons(cl, rest) => {
                 let rest_matching: List[Clause] = filter_matching(rest, name, arity)
-                match clause_predicate(clause) {
+                match clause_predicate(cl) {
                     None => {
                         // Skip malformed clauses
                         return rest_matching
                     }
                     Some((clause_name, clause_arity)) => {
                         if clause_name == name and clause_arity == arity {
-                            return Cons(clause, rest_matching)
+                            return Cons(cl, rest_matching)
                         }
                         return rest_matching
                     }
@@ -251,14 +251,14 @@ let filter_matching: fn(List[Clause], string, i64) -> List[Clause] =
 
 /// Get all clauses for a specific predicate (by key).
 pub let clauses_for_predicate: fn(Program, PredicateKey) -> List[Clause] =
-    fn(program: Program, key: PredicateKey) -> List[Clause] {
-        return filter_matching(program.clauses, key.name, key.arity)
+    fn(prog: Program, key: PredicateKey) -> List[Clause] {
+        return filter_matching(prog.clauses, key.name, key.arity)
     }
 
 /// Get all unique predicate keys in the program.
 pub let all_predicates: fn(Program) -> List[PredicateKey] =
-    fn(program: Program) -> List[PredicateKey] {
-        return collect_predicates(program.clauses, Nil)
+    fn(prog: Program) -> List[PredicateKey] {
+        return collect_predicates(prog.clauses, Nil)
     }
 
 /// Collect unique predicate keys from clauses.
@@ -268,8 +268,8 @@ let collect_predicates: fn(List[Clause], List[PredicateKey]) -> List[PredicateKe
             Nil => {
                 return acc
             }
-            Cons(clause, rest) => {
-                match clause_predicate(clause) {
+            Cons(cl, rest) => {
+                match clause_predicate(cl) {
                     None => {
                         return collect_predicates(rest, acc)
                     }
@@ -290,8 +290,8 @@ let collect_predicates: fn(List[Clause], List[PredicateKey]) -> List[PredicateKe
 // -----------------------------------------------------------------------------
 
 /// Convert a program to its string representation.
-pub let program_to_string: fn(Program) -> string = fn(program: Program) -> string {
-    return clauses_to_string(program.clauses)
+pub let program_to_string: fn(Program) -> string = fn(prog: Program) -> string {
+    return clauses_to_string(prog.clauses)
 }
 
 /// Convert a list of clauses to string with newlines.
@@ -300,11 +300,11 @@ let clauses_to_string: fn(List[Clause]) -> string = fn(clauses: List[Clause]) ->
         Nil => {
             return ""
         }
-        Cons(clause, Nil) => {
-            return clause_to_string(clause)
+        Cons(cl, Nil) => {
+            return clause_to_string(cl)
         }
-        Cons(clause, rest) => {
-            return clause_to_string(clause) + "\n" + clauses_to_string(rest)
+        Cons(cl, rest) => {
+            return clause_to_string(cl) + "\n" + clauses_to_string(rest)
         }
     }
 }
@@ -322,8 +322,8 @@ pub let predicate_key_to_string: fn(PredicateKey) -> string =
 /// Extract the first-argument key from a term (goal or clause head).
 /// For compound terms, examines the first argument.
 /// For atoms (arity 0), returns ArgNone.
-let extract_first_arg_key: fn(Term) -> FirstArgKey = fn(term: Term) -> FirstArgKey {
-    match term {
+let extract_first_arg_key: fn(Term) -> FirstArgKey = fn(t: Term) -> FirstArgKey {
+    match t {
         Atom(_) => {
             // Arity 0 - no first argument
             return ArgNone
@@ -351,8 +351,8 @@ let extract_first_arg_key: fn(Term) -> FirstArgKey = fn(term: Term) -> FirstArgK
 }
 
 /// Convert a term to a FirstArgKey.
-let term_to_first_arg_key: fn(Term) -> FirstArgKey = fn(term: Term) -> FirstArgKey {
-    match term {
+let term_to_first_arg_key: fn(Term) -> FirstArgKey = fn(t: Term) -> FirstArgKey {
+    match t {
         Atom(name) => {
             return ArgAtom(name)
         }
@@ -396,8 +396,8 @@ let build_index: fn(List[Clause]) -> ClauseIndex = fn(clauses: List[Clause]) -> 
     loop {
         match current {
             Nil => { break }
-            Cons(clause, rest) => {
-                index = index_add_clause(index, clause)
+            Cons(cl, rest) => {
+                index = index_add_clause(index, cl)
                 current = rest
             }
         }
@@ -408,37 +408,37 @@ let build_index: fn(List[Clause]) -> ClauseIndex = fn(clauses: List[Clause]) -> 
 /// Add a clause to the index.
 /// Maintains clause order within each bucket.
 let index_add_clause: fn(ClauseIndex, Clause) -> ClauseIndex =
-    fn(index: ClauseIndex, clause: Clause) -> ClauseIndex {
-        match clause_predicate(clause) {
+    fn(index: ClauseIndex, cl: Clause) -> ClauseIndex {
+        match clause_predicate(cl) {
             None => {
                 // Malformed clause - skip indexing
                 return index
             }
             Some((name, arity)) => {
                 let pred_key: PredicateKey = PredicateKey { name: name, arity: arity }
-                let arg_key: FirstArgKey = extract_first_arg_key(clause.head)
-                return index_add_to_predicate(index, pred_key, arg_key, clause)
+                let arg_key: FirstArgKey = extract_first_arg_key(cl.head)
+                return index_add_to_predicate(index, pred_key, arg_key, cl)
             }
         }
     }
 
 /// Add a clause to a specific predicate's index entry.
 let index_add_to_predicate: fn(ClauseIndex, PredicateKey, FirstArgKey, Clause) -> ClauseIndex =
-    fn(index: ClauseIndex, pred_key: PredicateKey, arg_key: FirstArgKey, clause: Clause) -> ClauseIndex {
+    fn(index: ClauseIndex, pred_key: PredicateKey, arg_key: FirstArgKey, cl: Clause) -> ClauseIndex {
         match index {
             Nil => {
                 // Create new predicate index entry
-                let new_entry: PredicateIndex = create_predicate_index(pred_key, arg_key, clause)
+                let new_entry: PredicateIndex = create_predicate_index(pred_key, arg_key, cl)
                 return Cons(new_entry, Nil)
             }
             Cons(entry, rest) => {
                 if entry.pred_key.name == pred_key.name and entry.pred_key.arity == pred_key.arity {
                     // Found the predicate - add clause to it
-                    let updated: PredicateIndex = predicate_index_add(entry, arg_key, clause)
+                    let updated: PredicateIndex = predicate_index_add(entry, arg_key, cl)
                     return Cons(updated, rest)
                 }
                 // Keep looking
-                let updated_rest: ClauseIndex = index_add_to_predicate(rest, pred_key, arg_key, clause)
+                let updated_rest: ClauseIndex = index_add_to_predicate(rest, pred_key, arg_key, cl)
                 return Cons(entry, updated_rest)
             }
         }
@@ -446,21 +446,21 @@ let index_add_to_predicate: fn(ClauseIndex, PredicateKey, FirstArgKey, Clause) -
 
 /// Create a new predicate index entry with one clause.
 let create_predicate_index: fn(PredicateKey, FirstArgKey, Clause) -> PredicateIndex =
-    fn(pred_key: PredicateKey, arg_key: FirstArgKey, clause: Clause) -> PredicateIndex {
+    fn(pred_key: PredicateKey, arg_key: FirstArgKey, cl: Clause) -> PredicateIndex {
         match arg_key {
             ArgVar => {
                 // Variable arg - goes in var_clauses
                 return PredicateIndex {
                     pred_key: pred_key,
                     buckets: Nil,
-                    var_clauses: Cons(clause, Nil)
+                    var_clauses: Cons(cl, Nil)
                 }
             }
             _ => {
                 // Non-variable arg - create a bucket
                 let bucket: IndexBucket = IndexBucket {
                     key: arg_key,
-                    clauses: Cons(clause, Nil)
+                    clauses: Cons(cl, Nil)
                 }
                 return PredicateIndex {
                     pred_key: pred_key,
@@ -473,11 +473,11 @@ let create_predicate_index: fn(PredicateKey, FirstArgKey, Clause) -> PredicateIn
 
 /// Add a clause to an existing predicate index.
 let predicate_index_add: fn(PredicateIndex, FirstArgKey, Clause) -> PredicateIndex =
-    fn(entry: PredicateIndex, arg_key: FirstArgKey, clause: Clause) -> PredicateIndex {
+    fn(entry: PredicateIndex, arg_key: FirstArgKey, cl: Clause) -> PredicateIndex {
         match arg_key {
             ArgVar => {
                 // Variable arg - append to var_clauses
-                let new_var_clauses: List[Clause] = append_clause(entry.var_clauses, clause)
+                let new_var_clauses: List[Clause] = append_clause(entry.var_clauses, cl)
                 return PredicateIndex {
                     pred_key: entry.pred_key,
                     buckets: entry.buckets,
@@ -486,7 +486,7 @@ let predicate_index_add: fn(PredicateIndex, FirstArgKey, Clause) -> PredicateInd
             }
             _ => {
                 // Non-variable - find or create bucket
-                let new_buckets: List[IndexBucket] = add_to_bucket(entry.buckets, arg_key, clause)
+                let new_buckets: List[IndexBucket] = add_to_bucket(entry.buckets, arg_key, cl)
                 return PredicateIndex {
                     pred_key: entry.pred_key,
                     buckets: new_buckets,
@@ -498,20 +498,20 @@ let predicate_index_add: fn(PredicateIndex, FirstArgKey, Clause) -> PredicateInd
 
 /// Add a clause to the appropriate bucket, creating it if needed.
 let add_to_bucket: fn(List[IndexBucket], FirstArgKey, Clause) -> List[IndexBucket] =
-    fn(buckets: List[IndexBucket], key: FirstArgKey, clause: Clause) -> List[IndexBucket] {
+    fn(buckets: List[IndexBucket], key: FirstArgKey, cl: Clause) -> List[IndexBucket] {
         match buckets {
             Nil => {
                 // Create new bucket
                 let new_bucket: IndexBucket = IndexBucket {
                     key: key,
-                    clauses: Cons(clause, Nil)
+                    clauses: Cons(cl, Nil)
                 }
                 return Cons(new_bucket, Nil)
             }
             Cons(bucket, rest) => {
                 if first_arg_key_equals(bucket.key, key) {
                     // Found bucket - append clause
-                    let new_clauses: List[Clause] = append_clause(bucket.clauses, clause)
+                    let new_clauses: List[Clause] = append_clause(bucket.clauses, cl)
                     let updated_bucket: IndexBucket = IndexBucket {
                         key: bucket.key,
                         clauses: new_clauses
@@ -519,7 +519,7 @@ let add_to_bucket: fn(List[IndexBucket], FirstArgKey, Clause) -> List[IndexBucke
                     return Cons(updated_bucket, rest)
                 }
                 // Keep looking
-                let updated_rest: List[IndexBucket] = add_to_bucket(rest, key, clause)
+                let updated_rest: List[IndexBucket] = add_to_bucket(rest, key, cl)
                 return Cons(bucket, updated_rest)
             }
         }
@@ -693,13 +693,13 @@ let concat_clause_lists: fn(List[Clause], List[Clause]) -> List[Clause] =
 
 /// Append a clause to the end of a clause list.
 let append_clause: fn(List[Clause], Clause) -> List[Clause] =
-    fn(clauses: List[Clause], clause: Clause) -> List[Clause] {
+    fn(clauses: List[Clause], cl: Clause) -> List[Clause] {
         match clauses {
             Nil => {
-                return Cons(clause, Nil)
+                return Cons(cl, Nil)
             }
             Cons(head, tail) => {
-                return Cons(head, append_clause(tail, clause))
+                return Cons(head, append_clause(tail, cl))
             }
         }
     }
@@ -724,9 +724,9 @@ let predicate_key_in_list: fn(PredicateKey, List[PredicateKey]) -> bool =
     }
 
 /// Get the length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+let list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Clause] = lst
     loop {
         match current {
             Nil => { break }
@@ -746,22 +746,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {

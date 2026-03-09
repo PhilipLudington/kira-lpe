@@ -9,11 +9,6 @@ import logic.term
 import logic.substitution
 import logic.unify
 import logic.clause
-import logic.builtins.arithmetic
-import logic.builtins.lists
-import logic.builtins.meta
-import logic.builtins.io
-import logic.builtins.grammar
 
 // -----------------------------------------------------------------------------
 // Types
@@ -70,131 +65,11 @@ pub type IOAction =
 type Goals = List[Term]
 
 // -----------------------------------------------------------------------------
-// Builtin Dispatcher
+// Dispatch Helpers
 // -----------------------------------------------------------------------------
 
-/// Try to execute a goal as a builtin predicate.
-///
-/// Checks if the goal matches a known builtin and executes it.
-/// Returns BNotBuiltin if the goal is not a builtin predicate.
-///
-/// Currently supported builtins:
-/// - true/0: Always succeeds
-/// - fail/0, false/0: Always fails
-/// - =/2: Unification
-/// - \=/2: Not unifiable
-/// - ==/2: Structural equality
-/// - \==/2: Structural inequality
-/// - is/2: Arithmetic evaluation
-/// - </2, >/2, =</2, >=/2: Arithmetic comparisons
-/// - =:=/2, =\=/2: Arithmetic equality/inequality
-/// - append/3: List concatenation
-/// - member/2: List membership
-/// - length/2: List length
-/// - reverse/2: List reversal
-/// - nth0/3: Zero-indexed element access
-/// - last/2: Last element
-pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
-    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
-        // First, walk the goal to resolve any bound variables at the top level
-        let walked_goal: Term = walk(subst, goal)
-
-        match walked_goal {
-            // Atoms: true, fail, false, !, nl, seen, told
-            Atom(name) => {
-                match name {
-                    "true" => {
-                        return builtin_true(rest_goals, subst)
-                    }
-                    "fail" => {
-                        return builtin_fail()
-                    }
-                    "false" => {
-                        return builtin_fail()
-                    }
-                    "!" => {
-                        return builtin_cut(rest_goals, subst)
-                    }
-                    _ => {
-                        // Try I/O builtins for atoms (nl, seen, told)
-                        return try_io_builtin(goal, rest_goals, subst)
-                    }
-                }
-            }
-
-            // Compound terms: =/2, \=/2, ==/2, \==/2, \+/1, ->/2, arithmetic
-            Compound(functor, args) => {
-                match functor {
-                    "=" => {
-                        return dispatch_binary(args, rest_goals, subst, builtin_unify)
-                    }
-                    "\\=" => {
-                        return dispatch_binary(args, rest_goals, subst, builtin_not_unifiable)
-                    }
-                    "==" => {
-                        return dispatch_binary(args, rest_goals, subst, builtin_struct_equal)
-                    }
-                    "\\==" => {
-                        return dispatch_binary(args, rest_goals, subst, builtin_struct_not_equal)
-                    }
-                    "\\+" => {
-                        return dispatch_unary_control(args, rest_goals, subst, builtin_negation)
-                    }
-                    "->" => {
-                        return dispatch_binary(args, rest_goals, subst, builtin_if_then)
-                    }
-                    _ => {
-                        // Try arithmetic builtins
-                        let arith_result: BuiltinResult = try_arithmetic_builtin(goal, rest_goals, subst)
-                        match arith_result {
-                            BNotBuiltin => {
-                                // Try list builtins
-                                let list_result: BuiltinResult = try_list_builtin(goal, rest_goals, subst)
-                                match list_result {
-                                    BNotBuiltin => {
-                                        // Try meta builtins
-                                        let meta_result: BuiltinResult = try_meta_builtin(goal, rest_goals, subst)
-                                        match meta_result {
-                                            BNotBuiltin => {
-                                                // Try I/O builtins
-                                                let io_result: BuiltinResult = try_io_builtin(goal, rest_goals, subst)
-                                                match io_result {
-                                                    BNotBuiltin => {
-                                                        // Try grammar/DCG builtins (phrase/2, phrase/3)
-                                                        return try_grammar_builtin_wrapped(goal, rest_goals, subst)
-                                                    }
-                                                    _ => {
-                                                        return io_result
-                                                    }
-                                                }
-                                            }
-                                            _ => {
-                                                return meta_result
-                                            }
-                                        }
-                                    }
-                                    _ => {
-                                        return list_result
-                                    }
-                                }
-                            }
-                            _ => {
-                                return arith_result
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Variables and numbers are not builtins
-            _ => {
-                return BNotBuiltin
-            }
-        }
-    }
-
 /// Dispatch a binary builtin (arity 2) with argument extraction.
-let dispatch_binary: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+pub let dispatch_binary: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
     fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
         match args {
             Cons(arg1, Cons(arg2, Nil)) => {
@@ -208,7 +83,7 @@ let dispatch_binary: fn(List[Term], Goals, Substitution, fn(Term, Term, Goals, S
     }
 
 /// Dispatch a unary builtin (arity 1) with argument extraction for control predicates.
-let dispatch_unary_control: fn(List[Term], Goals, Substitution, fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
+pub let dispatch_unary_control: fn(List[Term], Goals, Substitution, fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult =
     fn(args: List[Term], rest_goals: Goals, subst: Substitution, handler: fn(Term, Goals, Substitution) -> BuiltinResult) -> BuiltinResult {
         match args {
             Cons(arg1, Nil) => {
@@ -243,15 +118,15 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
         return "0"
     }
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
     loop {
-        if num == 0 { break }
-        let digit: i64 = num mod 10
+        if value == 0 { break }
+        let digit: i64 = value % 10
         let char: string = match digit {
             0 => { "0" }
             1 => { "1" }
@@ -265,7 +140,7 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
             _ => { "9" }
         }
         result = char + result
-        num = num / 10
+        value = value / 10
     }
     if is_negative {
         result = "-" + result
@@ -274,43 +149,19 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
 }
 
 // -----------------------------------------------------------------------------
-// Grammar Builtin Wrapper
-// -----------------------------------------------------------------------------
-
-/// Wrapper to convert GrammarBuiltinResult to BuiltinResult.
-let try_grammar_builtin_wrapped: fn(Term, Goals, Substitution) -> BuiltinResult =
-    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
-        let result: GrammarBuiltinResult = try_grammar_builtin(goal, rest_goals, subst)
-        match result {
-            GBSuccess(goals, new_subst) => {
-                return BSuccess(goals, new_subst)
-            }
-            GBFailure => {
-                return BFailure
-            }
-            GBNotBuiltin => {
-                return BNotBuiltin
-            }
-            GBError(msg) => {
-                return BError(msg)
-            }
-        }
-    }
-
-// -----------------------------------------------------------------------------
 // Builtin Implementations
 // -----------------------------------------------------------------------------
 
 /// true/0 - Always succeeds.
 /// Simply continues with the remaining goals.
-let builtin_true: fn(Goals, Substitution) -> BuiltinResult =
+pub let builtin_true: fn(Goals, Substitution) -> BuiltinResult =
     fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         return BSuccess(rest_goals, subst)
     }
 
 /// fail/0 (and false/0) - Always fails.
 /// Forces backtracking.
-let builtin_fail: fn() -> BuiltinResult = fn() -> BuiltinResult {
+pub let builtin_fail: fn() -> BuiltinResult = fn() -> BuiltinResult {
     return BFailure
 }
 
@@ -322,7 +173,7 @@ let builtin_fail: fn() -> BuiltinResult = fn() -> BuiltinResult {
 /// Examples:
 ///   a :- b, !, c.  % If b succeeds and then c fails, don't try other a clauses
 ///   member(X, [X|_]) :- !.  % First-match-only version of member
-let builtin_cut: fn(Goals, Substitution) -> BuiltinResult =
+pub let builtin_cut: fn(Goals, Substitution) -> BuiltinResult =
     fn(rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         return BCut(rest_goals, subst)
     }
@@ -344,7 +195,7 @@ let builtin_cut: fn(Goals, Substitution) -> BuiltinResult =
 ///   \+ fail       succeeds (fail cannot be proven)
 ///   \+ true       fails (true can be proven)
 ///   \+ member(4, [1,2,3])  succeeds
-let builtin_negation: fn(Term, Goals, Substitution) -> BuiltinResult =
+pub let builtin_negation: fn(Term, Goals, Substitution) -> BuiltinResult =
     fn(goal_arg: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         let goal_walked: Term = walk(subst, goal_arg)
 
@@ -380,7 +231,7 @@ let builtin_negation: fn(Term, Goals, Substitution) -> BuiltinResult =
 ///
 /// Examples:
 ///   (X > 0 -> positive ; negative)
-let builtin_if_then: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+pub let builtin_if_then: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
     fn(cond: Term, then_branch: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         let cond_walked: Term = walk(subst, cond)
         let then_walked: Term = walk(subst, then_branch)
@@ -401,13 +252,13 @@ let builtin_if_then: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 ///   foo = foo  succeeds with no new bindings
 ///   foo = bar  fails
 ///   f(X) = f(1) succeeds with X bound to 1
-let builtin_unify: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+pub let builtin_unify: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
     fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         match unify(t1, t2, subst) {
             Some(new_subst) => {
                 return BSuccess(rest_goals, new_subst)
             }
-            None => {
+            _ => {
                 return BFailure
             }
         }
@@ -421,14 +272,14 @@ let builtin_unify: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 ///   foo \= bar  succeeds (they are different atoms)
 ///   X \= X      fails (a variable unifies with itself)
 ///   f(1) \= f(2) succeeds (different arguments)
-let builtin_not_unifiable: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+pub let builtin_not_unifiable: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
     fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         match unify(t1, t2, subst) {
             Some(_) => {
                 // They unify, so \= fails
                 return BFailure
             }
-            None => {
+            _ => {
                 // They don't unify, so \= succeeds
                 // Note: we don't change the substitution
                 return BSuccess(rest_goals, subst)
@@ -446,7 +297,7 @@ let builtin_not_unifiable: fn(Term, Term, Goals, Substitution) -> BuiltinResult 
 ///   X == X           succeeds (same variable)
 ///   X == Y           fails if X and Y are different unbound variables
 ///   X == foo         fails if X is unbound; succeeds if X is bound to foo
-let builtin_struct_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+pub let builtin_struct_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
     fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         // Apply substitution to get the actual values
         let v1: Term = apply(subst, t1)
@@ -469,7 +320,7 @@ let builtin_struct_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 ///   X \== X          fails (same variable)
 ///   X \== Y          succeeds if X and Y are different unbound variables
 ///   X \== foo        succeeds if X is unbound; fails if X is bound to foo
-let builtin_struct_not_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
+pub let builtin_struct_not_equal: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
     fn(t1: Term, t2: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
         // Apply substitution to get the actual values
         let v1: Term = apply(subst, t1)

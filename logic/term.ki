@@ -13,10 +13,10 @@ pub type Term =
     | Compound(string, List[Term])     // Structure: foo(X, bar, 3)
 
 // Empty list atom constant
-pub let EMPTY_LIST: string = "[]"
+pub let empty_list_atom: string = "[]"
 
 // List cons functor
-pub let LIST_CONS: string = "."
+pub let list_cons: string = "."
 
 // -----------------------------------------------------------------------------
 // Structural Equality
@@ -85,7 +85,7 @@ pub let term_to_string: fn(Term) -> string = fn(t: Term) -> string {
         }
         Compound(functor, args) => {
             // Check if this is a list
-            if functor == LIST_CONS {
+            if functor == list_cons {
                 return list_term_to_string(t)
             }
             // Regular compound term
@@ -122,7 +122,7 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
     loop {
         match current {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     break
                 }
                 // Non-empty-list atom as tail
@@ -131,7 +131,7 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
                 break
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             elements = Cons(term_to_string(head), elements)
@@ -173,7 +173,7 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
     if is_proper_list {
         return "[" + elements_str + "]"
     } else {
-        if list_length(elements) > 0 {
+        if string_list_length(elements) > 0 {
             return "[" + elements_str + " | " + tail_str + "]"
         } else {
             return "[" + tail_str + "]"
@@ -189,10 +189,10 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
 pub let is_list: fn(Term) -> bool = fn(t: Term) -> bool {
     match t {
         Atom(name) => {
-            return name == EMPTY_LIST
+            return name == empty_list_atom
         }
         Compound(functor, args) => {
-            if functor != LIST_CONS {
+            if functor != list_cons {
                 return false
             }
             match args {
@@ -211,10 +211,10 @@ pub let is_list: fn(Term) -> bool = fn(t: Term) -> bool {
 }
 
 /// Check if a term is the empty list.
-pub let is_empty_list: fn(Term) -> bool = fn(t: Term) -> bool {
+pub let is_empty_list_atom: fn(Term) -> bool = fn(t: Term) -> bool {
     match t {
         Atom(name) => {
-            return name == EMPTY_LIST
+            return name == empty_list_atom
         }
         _ => {
             return false
@@ -227,11 +227,11 @@ pub let is_empty_list: fn(Term) -> bool = fn(t: Term) -> bool {
 pub let list_to_term: fn(List[Term]) -> Term = fn(elements: List[Term]) -> Term {
     match elements {
         Nil => {
-            return Atom(EMPTY_LIST)
+            return Atom(empty_list_atom)
         }
         Cons(head, tail) => {
             let tail_term: Term = list_to_term(tail)
-            return Compound(LIST_CONS, Cons(head, Cons(tail_term, Nil)))
+            return Compound(list_cons, Cons(head, Cons(tail_term, Nil)))
         }
     }
 }
@@ -241,13 +241,13 @@ pub let list_to_term: fn(List[Term]) -> Term = fn(elements: List[Term]) -> Term 
 pub let term_to_list: fn(Term) -> Option[List[Term]] = fn(t: Term) -> Option[List[Term]] {
     match t {
         Atom(name) => {
-            if name == EMPTY_LIST {
+            if name == empty_list_atom {
                 return Some(Nil)
             }
             return None
         }
         Compound(functor, args) => {
-            if functor != LIST_CONS {
+            if functor != list_cons {
                 return None
             }
             match args {
@@ -277,7 +277,7 @@ pub let term_to_list: fn(Term) -> Option[List[Term]] = fn(t: Term) -> Option[Lis
 pub let list_head_tail: fn(Term) -> Option[(Term, Term)] = fn(t: Term) -> Option[(Term, Term)] {
     match t {
         Compound(functor, args) => {
-            if functor != LIST_CONS {
+            if functor != list_cons {
                 return None
             }
             match args {
@@ -300,7 +300,7 @@ pub let list_head_tail: fn(Term) -> Option[(Term, Term)] = fn(t: Term) -> Option
 // -----------------------------------------------------------------------------
 
 /// Create a variable term.
-pub let var: fn(string) -> Term = fn(name: string) -> Term {
+pub let make_var: fn(string) -> Term = fn(name: string) -> Term {
     return Var(name)
 }
 
@@ -321,13 +321,13 @@ pub let compound: fn(string, List[Term]) -> Term =
     }
 
 /// Create the empty list term.
-pub let empty_list: fn() -> Term = fn() -> Term {
-    return Atom(EMPTY_LIST)
+pub let make_empty_list: fn() -> Term = fn() -> Term {
+    return Atom(empty_list_atom)
 }
 
 /// Create a cons cell (list pair).
 pub let cons: fn(Term, Term) -> Term = fn(head: Term, tail: Term) -> Term {
-    return Compound(LIST_CONS, Cons(head, Cons(tail, Nil)))
+    return Compound(list_cons, Cons(head, Cons(tail, Nil)))
 }
 
 // -----------------------------------------------------------------------------
@@ -371,7 +371,7 @@ pub let is_compound: fn(Term) -> bool = fn(t: Term) -> bool {
 pub let functor_arity: fn(Term) -> Option[(string, i64)] = fn(t: Term) -> Option[(string, i64)] {
     match t {
         Atom(name) => {
-            return Some((name, 0))
+            return Some((name, 0i64))
         }
         Compound(name, args) => {
             return Some((name, list_length(args)))
@@ -393,22 +393,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {
@@ -462,10 +462,26 @@ let join_strings: fn(List[string], string) -> string =
         }
     }
 
-/// Get the length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+/// Get the length of a term list.
+let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Get the length of a string list.
+let string_list_length: fn(List[string]) -> i64 = fn(lst: List[string]) -> i64 {
+    var count: i64 = 0
+    var current: List[string] = lst
     loop {
         match current {
             Nil => { break }

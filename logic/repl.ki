@@ -18,7 +18,6 @@ import logic.loader
 import logic.printer
 import logic.input
 import logic.builtins.control
-import logic.unify
 
 // -----------------------------------------------------------------------------
 // Types
@@ -36,7 +35,7 @@ pub type ReplState = {
 
 /// Command parsed from user input.
 type ReplCommand =
-    | QueryCmd(Goals, List[string])       // Query with goals and variable names
+    | QueryCmd(List[Term], List[string])   // Query with goals and variable names
     | NextSolutionCmd                     // `;` - get next solution
     | ListingCmd                          // `listing.` - show all clauses
     | ListingPredicateCmd(PredicateKey)   // `listing(pred/N).` - show specific predicate
@@ -113,8 +112,8 @@ let clear_search_state: fn(ReplState) -> ReplState = fn(state: ReplState) -> Rep
 /// - ";" -> NextSolutionCmd
 /// - "[filename]." -> ConsultCmd
 /// - Any valid Prolog query -> QueryCmd
-let parse_repl_input: fn(string) -> ReplCommand = fn(input: string) -> ReplCommand {
-    let trimmed: string = trim(input)
+let parse_repl_input: fn(string) -> ReplCommand = fn(inp: string) -> ReplCommand {
+    let trimmed: string = trim(inp)
 
     // Handle empty input
     if string_length(trimmed) == 0 {
@@ -171,14 +170,14 @@ let parse_repl_input: fn(string) -> ReplCommand = fn(input: string) -> ReplComma
 
 /// Try to parse a consult command: [filename]. or [filename]
 /// Returns the filename if successful, None otherwise.
-let try_parse_consult: fn(string) -> Option[string] = fn(input: string) -> Option[string] {
-    let len: i64 = string_length(input)
+let try_parse_consult: fn(string) -> Option[string] = fn(inp: string) -> Option[string] {
+    let len: i64 = string_length(inp)
 
     // Must start with [
     if len < 2 {
         return None
     }
-    if char_at(input, 0) != "[" {
+    if char_at(inp, 0) != "[" {
         return None
     }
 
@@ -189,7 +188,7 @@ let try_parse_consult: fn(string) -> Option[string] = fn(input: string) -> Optio
         if i >= len {
             break
         }
-        if char_at(input, i) == "]" {
+        if char_at(inp, i) == "]" {
             end_bracket = i
             break
         }
@@ -201,10 +200,10 @@ let try_parse_consult: fn(string) -> Option[string] = fn(input: string) -> Optio
     }
 
     // Get filename (between brackets)
-    let filename: string = substring(input, 1, end_bracket)
+    let filename: string = substring(inp, 1, end_bracket)
 
     // Check what follows the closing bracket
-    let after_bracket: string = substring(input, end_bracket + 1, len)
+    let after_bracket: string = substring(inp, end_bracket + 1, len)
     let after_trimmed: string = trim(after_bracket)
 
     // Allow ]. or . or nothing after the bracket
@@ -223,8 +222,8 @@ let try_parse_consult: fn(string) -> Option[string] = fn(input: string) -> Optio
 ///   listing(pred/N).
 ///   listing(pred/N)
 let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
-    fn(input: string) -> Option[PredicateKey] {
-        let len: i64 = string_length(input)
+    fn(inp: string) -> Option[PredicateKey] {
+        let len: i64 = string_length(inp)
 
         // Must start with "listing("
         let prefix: string = "listing("
@@ -232,7 +231,7 @@ let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
         if len < prefix_len {
             return None
         }
-        if substring(input, 0, prefix_len) != prefix {
+        if substring(inp, 0, prefix_len) != prefix {
             return None
         }
 
@@ -243,7 +242,7 @@ let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
             if i >= len {
                 break
             }
-            if char_at(input, i) == ")" {
+            if char_at(inp, i) == ")" {
                 close_paren = i
                 break
             }
@@ -255,10 +254,10 @@ let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
         }
 
         // Get the predicate spec (between parens): "pred/N"
-        let pred_spec: string = substring(input, prefix_len, close_paren)
+        let pred_spec: string = substring(inp, prefix_len, close_paren)
 
         // Check what follows the closing paren
-        let after_paren: string = substring(input, close_paren + 1, len)
+        let after_paren: string = substring(inp, close_paren + 1, len)
         let after_trimmed: string = trim(after_paren)
         if after_trimmed != "" and after_trimmed != "." {
             return None
@@ -340,36 +339,36 @@ let parse_positive_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64]
 
 /// Convert a digit character to its integer value.
 let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
-    if c == "0" { return Some(0) }
-    if c == "1" { return Some(1) }
-    if c == "2" { return Some(2) }
-    if c == "3" { return Some(3) }
-    if c == "4" { return Some(4) }
-    if c == "5" { return Some(5) }
-    if c == "6" { return Some(6) }
-    if c == "7" { return Some(7) }
-    if c == "8" { return Some(8) }
-    if c == "9" { return Some(9) }
+    if c == "0" { return Some(0i64) }
+    if c == "1" { return Some(1i64) }
+    if c == "2" { return Some(2i64) }
+    if c == "3" { return Some(3i64) }
+    if c == "4" { return Some(4i64) }
+    if c == "5" { return Some(5i64) }
+    if c == "6" { return Some(6i64) }
+    if c == "7" { return Some(7i64) }
+    if c == "8" { return Some(8i64) }
+    if c == "9" { return Some(9i64) }
     return None
 }
 
 /// Ensure input ends with a dot (for parser compatibility).
-let ensure_trailing_dot: fn(string) -> string = fn(input: string) -> string {
-    let len: i64 = string_length(input)
+let ensure_trailing_dot: fn(string) -> string = fn(inp: string) -> string {
+    let len: i64 = string_length(inp)
     if len == 0 {
         return "."
     }
-    if char_at(input, len - 1) == "." {
-        return input
+    if char_at(inp, len - 1) == "." {
+        return inp
     }
-    return input + "."
+    return inp + "."
 }
 
 /// Extract variable names from a list of goals.
 /// Returns unique variable names in order of first appearance.
-let extract_query_vars: fn(Goals) -> List[string] = fn(goals: Goals) -> List[string] {
+let extract_query_vars: fn(List[Term]) -> List[string] = fn(goals: List[Term]) -> List[string] {
     var all_vars: List[string] = Nil
-    var remaining: Goals = goals
+    var remaining: List[Term] = goals
 
     // Collect vars from each goal
     loop {
@@ -539,7 +538,7 @@ let format_bindings: fn(List[(string, Term)]) -> string =
 // -----------------------------------------------------------------------------
 
 /// Handle a query command.
-effect fn handle_query(state: ReplState, goals: Goals, vars: List[string]) -> IO[ReplState] {
+effect fn handle_query(state: ReplState, goals: List[Term], vars: List[string]) -> ReplState {
     let (result, search_state): (QueryResult, SearchState) = prove_with_state(state.program, goals)
 
     match result {
@@ -600,7 +599,7 @@ effect fn handle_query(state: ReplState, goals: Goals, vars: List[string]) -> IO
 
 /// Handle an I/O request from the resolver.
 /// Performs the requested I/O operation and resumes the search.
-effect fn handle_io_request(state: ReplState, io_req: IORequestState, vars: List[string]) -> IO[ReplState] {
+effect fn handle_io_request(state: ReplState, io_req: IORequestState, vars: List[string]) -> ReplState {
     match io_req.action {
         IOWrite(text) => {
             // Write text without newline
@@ -632,24 +631,43 @@ effect fn handle_io_request(state: ReplState, io_req: IORequestState, vars: List
         IORead(target) => {
             // Read a line of input
             std.io.print("|: ")  // Prolog-style read prompt
-            let input: string = std.io.read_line()
-            let trimmed: string = trim(input)
+            match std.io.read_line() {
+                Ok(inp) => {
+                    let trimmed: string = trim(inp)
 
-            // Parse the input as a term
-            let parse_input: string = ensure_trailing_dot(trimmed)
-            match parse_term_string(parse_input) {
-                Ok(parsed_term) => {
-                    // Try to unify the parsed term with the target
-                    match unify(target, parsed_term, io_req.subst) {
-                        Some(new_subst) => {
-                            // Unification succeeded - resume with new substitution
-                            let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
-                                state.program, io_req, Some(new_subst)
-                            )
-                            return process_query_result(state, next_result, next_state, vars)
+                    // Parse the input as a term
+                    let parse_input: string = ensure_trailing_dot(trimmed)
+                    match parse_term_string(parse_input) {
+                        Ok(parsed_term) => {
+                            // Try to unify the parsed term with the target
+                            let unify_result: Option[Substitution] = unify(target, parsed_term, io_req.subst)
+                            match unify_result {
+                                Some(new_subst) => {
+                                    // Unification succeeded - resume with new substitution
+                                    let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                                        state.program, io_req, Some(new_subst)
+                                    )
+                                    return process_query_result(state, next_result, next_state, vars)
+                                }
+                                None => {
+                                    // Unification failed - backtrack
+                                    let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                                        state.program, io_req, None
+                                    )
+                                    return process_query_result(state, next_result, next_state, vars)
+                                }
+                                _ => {
+                                    // Unreachable - Option is either Some or None
+                                    let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
+                                        state.program, io_req, None
+                                    )
+                                    return process_query_result(state, next_result, next_state, vars)
+                                }
+                            }
                         }
-                        None => {
-                            // Unification failed - backtrack
+                        Err(err) => {
+                            // Parse error - report and backtrack
+                            std.io.println("Read error: " + parse_error_to_string(err))
                             let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
                                 state.program, io_req, None
                             )
@@ -657,9 +675,9 @@ effect fn handle_io_request(state: ReplState, io_req: IORequestState, vars: List
                         }
                     }
                 }
-                Err(err) => {
-                    // Parse error - report and backtrack
-                    std.io.println("Read error: " + parse_error_to_string(err))
+                Err(read_err) => {
+                    // Read error - report and backtrack
+                    std.io.println("Read error: " + read_err)
                     let (next_result, next_state): (QueryResult, SearchState) = resume_after_io(
                         state.program, io_req, None
                     )
@@ -742,7 +760,7 @@ effect fn handle_io_request(state: ReplState, io_req: IORequestState, vars: List
 
 /// Process a query result after I/O has been performed.
 /// This is similar to handle_query but handles the continuation case.
-effect fn process_query_result(state: ReplState, result: QueryResult, search_state: SearchState, vars: List[string]) -> IO[ReplState] {
+effect fn process_query_result(state: ReplState, result: QueryResult, search_state: SearchState, vars: List[string]) -> ReplState {
     match result {
         Success(subst) => {
             let output: string = print_bindings(subst, vars)
@@ -796,7 +814,7 @@ effect fn process_query_result(state: ReplState, result: QueryResult, search_sta
 }
 
 /// Handle the next solution command (;).
-effect fn handle_next_solution(state: ReplState) -> IO[ReplState] {
+effect fn handle_next_solution(state: ReplState) -> ReplState {
     match state.search_state {
         None => {
             std.io.println("No query to continue.")
@@ -860,7 +878,7 @@ effect fn handle_next_solution(state: ReplState) -> IO[ReplState] {
 }
 
 /// Handle the listing command.
-effect fn handle_listing(state: ReplState) -> IO[void] {
+effect fn handle_listing(state: ReplState) -> void {
     if is_empty_program(state.program) {
         std.io.println("(no clauses)")
         return
@@ -872,18 +890,18 @@ effect fn handle_listing(state: ReplState) -> IO[void] {
 }
 
 /// Print clauses one per line.
-effect fn print_clauses(clauses: List[Clause]) -> IO[void] {
+effect fn print_clauses(clauses: List[Clause]) -> void {
     match clauses {
         Nil => { return }
-        Cons(clause, rest) => {
-            std.io.println(clause_to_string(clause))
+        Cons(cl, rest) => {
+            std.io.println(clause_to_string(cl))
             return print_clauses(rest)
         }
     }
 }
 
 /// Handle the listing(pred/N) command - show clauses for a specific predicate.
-effect fn handle_listing_predicate(state: ReplState, key: PredicateKey) -> IO[void] {
+effect fn handle_listing_predicate(state: ReplState, key: PredicateKey) -> void {
     let clauses: List[Clause] = clauses_for_predicate(state.program, key)
     match clauses {
         Nil => {
@@ -898,10 +916,10 @@ effect fn handle_listing_predicate(state: ReplState, key: PredicateKey) -> IO[vo
 }
 
 /// Handle the consult command - load a file.
-effect fn handle_consult(state: ReplState, filename: string) -> IO[ReplState] {
+effect fn handle_consult(state: ReplState, filename: string) -> ReplState {
     std.io.println("% loading " + filename + "...")
 
-    let result: Result[Program, LoadError] = consult(filename, state.program)?
+    let result: Result[Program, LoadError] = consult(filename, state.program)
     match result {
         Ok(new_program) => {
             let count: i64 = clause_count(new_program) - clause_count(state.program)
@@ -923,7 +941,7 @@ effect fn handle_consult(state: ReplState, filename: string) -> IO[ReplState] {
 }
 
 /// Show help message.
-effect fn show_help() -> IO[void] {
+effect fn show_help() -> void {
     std.io.println("Kira Logic Programming Engine - REPL")
     std.io.println("")
     std.io.println("Commands:")
@@ -978,70 +996,77 @@ effect fn show_help() -> IO[void] {
 ///   - It has unclosed brackets: (, [, {
 ///   - It doesn't end with a period (for queries and clauses)
 /// Special commands (halt, help, listing, ;) are not subject to multi-line.
-effect fn read_multiline_input(accumulated: string) -> IO[string] {
-    let line: string = std.io.read_line()
-    let combined: string = if string_length(accumulated) == 0 {
-        line
-    } else {
-        accumulated + " " + line
-    }
-    let trimmed: string = trim(combined)
+effect fn read_multiline_input(accumulated: string) -> string {
+    match std.io.read_line() {
+        Ok(line) => {
+            let combined: string = if string_length(accumulated) == 0 {
+                line
+            } else {
+                accumulated + " " + line
+            }
+            let trimmed: string = trim(combined)
 
-    // Check if this is a special command that doesn't need continuation
-    if is_complete_input(trimmed) {
-        return combined
-    }
+            // Check if this is a special command that doesn't need continuation
+            if is_complete_input(trimmed) {
+                return combined
+            }
 
-    // Check if input needs continuation
-    if needs_continuation(trimmed) {
-        // Print continuation prompt
-        std.io.print("|  ")
-        return read_multiline_input(combined)
-    }
+            // Check if input needs continuation
+            if needs_continuation(trimmed) {
+                // Print continuation prompt
+                std.io.print("|  ")
+                return read_multiline_input(combined)
+            }
 
-    return combined
+            return combined
+        }
+        Err(_) => {
+            // On read error, return what we have accumulated
+            return accumulated
+        }
+    }
 }
 
 /// Check if input is a special command that is always complete.
-let is_special_command: fn(string) -> bool = fn(input: string) -> bool {
-    if input == "halt." or input == "halt" {
+let is_special_command: fn(string) -> bool = fn(inp: string) -> bool {
+    if inp == "halt." or inp == "halt" {
         return true
     }
-    if input == "listing." or input == "listing" {
+    if inp == "listing." or inp == "listing" {
         return true
     }
-    if input == "help." or input == "help" {
+    if inp == "help." or inp == "help" {
         return true
     }
-    if input == ";" {
+    if inp == ";" {
         return true
     }
-    if string_length(input) == 0 {
+    if string_length(inp) == 0 {
         return true
     }
     // Check for listing(pred/N) pattern
-    if string_length(input) >= 8 and substring(input, 0, 8) == "listing(" {
+    if string_length(inp) >= 8 and substring(inp, 0, 8) == "listing(" {
         return true
     }
     return false
 }
 
 /// Check if input is complete and doesn't need more lines.
-let is_complete_input: fn(string) -> bool = fn(input: string) -> bool {
+let is_complete_input: fn(string) -> bool = fn(inp: string) -> bool {
     // Special commands are always complete
-    if is_special_command(input) {
+    if is_special_command(inp) {
         return true
     }
     // Consult syntax [filename] is complete when balanced
-    if string_length(input) > 0 and char_at(input, 0) == "[" {
-        return brackets_balanced(input)
+    if string_length(inp) > 0 and char_at(inp, 0) == "[" {
+        return brackets_balanced(inp)
     }
     return false
 }
 
 /// Check if input needs continuation (more lines).
-let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
-    let len: i64 = string_length(input)
+let needs_continuation: fn(string) -> bool = fn(inp: string) -> bool {
+    let len: i64 = string_length(inp)
 
     // Empty input doesn't need continuation
     if len == 0 {
@@ -1049,7 +1074,7 @@ let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
     }
 
     // Check for unbalanced brackets
-    if not brackets_balanced(input) {
+    if not brackets_balanced(inp) {
         return true
     }
 
@@ -1060,7 +1085,7 @@ let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
         if i < 0 {
             break
         }
-        let c: string = char_at(input, i)
+        let c: string = char_at(inp, i)
         if c != " " and c != "\t" and c != "\n" and c != "\r" {
             if c == "." {
                 return false  // Ends with period, complete
@@ -1077,8 +1102,8 @@ let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
 /// Check if all brackets are balanced in the input.
 /// Considers: (), [], {}
 /// Also handles quoted strings where brackets don't count.
-let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
-    let len: i64 = string_length(input)
+let brackets_balanced: fn(string) -> bool = fn(inp: string) -> bool {
+    let len: i64 = string_length(inp)
     var paren_depth: i64 = 0
     var bracket_depth: i64 = 0
     var brace_depth: i64 = 0
@@ -1090,54 +1115,48 @@ let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
         if i >= len {
             break
         }
-        let c: string = char_at(input, i)
+        let c: string = char_at(inp, i)
 
         // Handle escape sequences in quotes
         if (in_single_quote or in_double_quote) and c == "\\" and i + 1 < len {
             i = i + 2  // Skip escaped character
-            continue
-        }
-
-        // Toggle quote states
-        if c == "'" and not in_double_quote {
+        } else if c == "'" and not in_double_quote {
+            // Toggle single quote state
             in_single_quote = not in_single_quote
             i = i + 1
-            continue
-        }
-        if c == "\"" and not in_single_quote {
+        } else if c == "\"" and not in_single_quote {
+            // Toggle double quote state
             in_double_quote = not in_double_quote
             i = i + 1
-            continue
-        }
+        } else {
+            // Count brackets only outside quotes
+            if not in_single_quote and not in_double_quote {
+                if c == "(" {
+                    paren_depth = paren_depth + 1
+                }
+                if c == ")" {
+                    paren_depth = paren_depth - 1
+                }
+                if c == "[" {
+                    bracket_depth = bracket_depth + 1
+                }
+                if c == "]" {
+                    bracket_depth = bracket_depth - 1
+                }
+                if c == "{" {
+                    brace_depth = brace_depth + 1
+                }
+                if c == "}" {
+                    brace_depth = brace_depth - 1
+                }
+            }
 
-        // Count brackets only outside quotes
-        if not in_single_quote and not in_double_quote {
-            if c == "(" {
-                paren_depth = paren_depth + 1
-            }
-            if c == ")" {
-                paren_depth = paren_depth - 1
-            }
-            if c == "[" {
-                bracket_depth = bracket_depth + 1
-            }
-            if c == "]" {
-                bracket_depth = bracket_depth - 1
-            }
-            if c == "{" {
-                brace_depth = brace_depth + 1
-            }
-            if c == "}" {
-                brace_depth = brace_depth - 1
-            }
+            i = i + 1
         }
-
-        i = i + 1
     }
 
     // Balanced if all depths are zero and not in a quote
-    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0
-        and not in_single_quote and not in_double_quote
+    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0 and not in_single_quote and not in_double_quote
 }
 
 // -----------------------------------------------------------------------------
@@ -1145,15 +1164,15 @@ let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
 // -----------------------------------------------------------------------------
 
 /// The main REPL loop.
-pub effect fn repl_loop(state: ReplState) -> IO[void] {
+pub effect fn repl_loop(state: ReplState) -> void {
     // Print prompt
     std.io.print("?- ")
 
     // Read input (with multi-line support)
-    let input: string = read_multiline_input("")
+    let inp: string = read_multiline_input("")
 
     // Parse command using the enhanced parser
-    let cmd: ReplCommand = parse_repl_input(input)
+    let cmd: ReplCommand = parse_repl_input(inp)
 
     // Handle command
     match cmd {
@@ -1264,7 +1283,7 @@ pub let family_database: fn() -> Program = fn() -> Program {
 // -----------------------------------------------------------------------------
 
 /// Main entry point for the REPL.
-pub effect fn main() -> IO[void] {
+pub effect fn main() -> void {
     std.io.println("Kira Logic Programming Engine v0.2")
     std.io.println("Type 'help.' for help, 'halt.' to exit.")
     std.io.println("Use '[filename].' to load a Prolog file.")

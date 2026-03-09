@@ -203,13 +203,13 @@ let test_is_list_non_list_compound: fn() -> void = fn() -> void {
 
 let test_is_empty_list_true: fn() -> void = fn() -> void {
     let empty: Term = Atom("[]")
-    assert(is_empty_list(empty), "[] should be empty list")
+    assert(is_empty_list_atom(empty), "[] should be empty list")
     return
 }
 
 let test_is_empty_list_false: fn() -> void = fn() -> void {
     let non_empty: Term = list_to_term(Cons(Num(1), Nil))
-    assert(not is_empty_list(non_empty), "[1] should not be empty list")
+    assert(not is_empty_list_atom(non_empty), "[1] should not be empty list")
     return
 }
 
@@ -302,8 +302,8 @@ let test_list_head_tail_non_list: fn() -> void = fn() -> void {
 // -----------------------------------------------------------------------------
 
 let test_var_constructor: fn() -> void = fn() -> void {
-    let v: Term = var("X")
-    assert(term_equals(v, Var("X")), "var constructor should create Var")
+    let v: Term = make_var("X")
+    assert(term_equals(v, Var("X")), "make_var constructor should create Var")
     return
 }
 
@@ -326,8 +326,8 @@ let test_compound_constructor: fn() -> void = fn() -> void {
 }
 
 let test_empty_list_constructor: fn() -> void = fn() -> void {
-    let e: Term = empty_list()
-    assert(term_equals(e, Atom("[]")), "empty_list constructor should create []")
+    let e: Term = make_empty_list()
+    assert(term_equals(e, Atom("[]")), "make_empty_list constructor should create []")
     return
 }
 

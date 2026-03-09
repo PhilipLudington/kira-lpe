@@ -1,0 +1,167 @@
+// logic/builtins/dispatch.ki - Builtin Dispatcher
+//
+// This module provides the central dispatcher that routes goals to the
+// appropriate builtin module. It is separated from control.ki to avoid
+// circular imports (each sub-module imports control.ki for BuiltinResult).
+
+module logic.builtins.dispatch
+
+import logic.term
+import logic.substitution
+import logic.builtins.control
+import logic.builtins.arithmetic
+import logic.builtins.lists
+import logic.builtins.meta
+import logic.builtins.io
+import logic.builtins.grammar
+
+/// Goals type alias (same as in resolve.ki)
+type Goals = List[Term]
+
+// -----------------------------------------------------------------------------
+// Builtin Dispatcher
+// -----------------------------------------------------------------------------
+
+/// Try to execute a goal as a builtin predicate.
+///
+/// Checks if the goal matches a known builtin and executes it.
+/// Returns BNotBuiltin if the goal is not a builtin predicate.
+///
+/// Currently supported builtins:
+/// - true/0: Always succeeds
+/// - fail/0, false/0: Always fails
+/// - =/2: Unification
+/// - \=/2: Not unifiable
+/// - ==/2: Structural equality
+/// - \==/2: Structural inequality
+/// - is/2: Arithmetic evaluation
+/// - </2, >/2, =</2, >=/2: Arithmetic comparisons
+/// - =:=/2, =\=/2: Arithmetic equality/inequality
+/// - append/3: List concatenation
+/// - member/2: List membership
+/// - length/2: List length
+/// - reverse/2: List reversal
+/// - nth0/3: Zero-indexed element access
+/// - last/2: Last element
+pub let try_builtin: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        // First, walk the goal to resolve any bound variables at the top level
+        let walked_goal: Term = walk(subst, goal)
+
+        match walked_goal {
+            // Atoms: true, fail, false, !, nl, seen, told
+            Atom(name) => {
+                match name {
+                    "true" => {
+                        return builtin_true(rest_goals, subst)
+                    }
+                    "fail" => {
+                        return builtin_fail()
+                    }
+                    "false" => {
+                        return builtin_fail()
+                    }
+                    "!" => {
+                        return builtin_cut(rest_goals, subst)
+                    }
+                    _ => {
+                        // Try I/O builtins for atoms (nl, seen, told)
+                        return try_io_builtin(goal, rest_goals, subst)
+                    }
+                }
+            }
+
+            // Compound terms: =/2, \=/2, ==/2, \==/2, \+/1, ->/2, arithmetic
+            Compound(functor, args) => {
+                match functor {
+                    "=" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_unify)
+                    }
+                    "\\=" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_not_unifiable)
+                    }
+                    "==" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_struct_equal)
+                    }
+                    "\\==" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_struct_not_equal)
+                    }
+                    "\\+" => {
+                        return dispatch_unary_control(args, rest_goals, subst, builtin_negation)
+                    }
+                    "->" => {
+                        return dispatch_binary(args, rest_goals, subst, builtin_if_then)
+                    }
+                    _ => {
+                        // Try arithmetic builtins
+                        let arith_result: BuiltinResult = try_arithmetic_builtin(goal, rest_goals, subst)
+                        match arith_result {
+                            BNotBuiltin => {
+                                // Try list builtins
+                                let list_result: BuiltinResult = try_list_builtin(goal, rest_goals, subst)
+                                match list_result {
+                                    BNotBuiltin => {
+                                        // Try meta builtins
+                                        let meta_result: BuiltinResult = try_meta_builtin(goal, rest_goals, subst)
+                                        match meta_result {
+                                            BNotBuiltin => {
+                                                // Try I/O builtins
+                                                let io_result: BuiltinResult = try_io_builtin(goal, rest_goals, subst)
+                                                match io_result {
+                                                    BNotBuiltin => {
+                                                        // Try grammar/DCG builtins (phrase/2, phrase/3)
+                                                        return try_grammar_builtin_wrapped(goal, rest_goals, subst)
+                                                    }
+                                                    _ => {
+                                                        return io_result
+                                                    }
+                                                }
+                                            }
+                                            _ => {
+                                                return meta_result
+                                            }
+                                        }
+                                    }
+                                    _ => {
+                                        return list_result
+                                    }
+                                }
+                            }
+                            _ => {
+                                return arith_result
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Variables and numbers are not builtins
+            _ => {
+                return BNotBuiltin
+            }
+        }
+    }
+
+// -----------------------------------------------------------------------------
+// Grammar Builtin Wrapper
+// -----------------------------------------------------------------------------
+
+/// Wrapper to convert GrammarBuiltinResult to BuiltinResult.
+let try_grammar_builtin_wrapped: fn(Term, Goals, Substitution) -> BuiltinResult =
+    fn(goal: Term, rest_goals: Goals, subst: Substitution) -> BuiltinResult {
+        let result: GrammarBuiltinResult = try_grammar_builtin(goal, rest_goals, subst)
+        match result {
+            GBSuccess(goals, new_subst) => {
+                return BSuccess(goals, new_subst)
+            }
+            GBFailure => {
+                return BFailure
+            }
+            GBNotBuiltin => {
+                return BNotBuiltin
+            }
+            GBError(msg) => {
+                return BError(msg)
+            }
+        }
+    }

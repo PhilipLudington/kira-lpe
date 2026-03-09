@@ -21,39 +21,39 @@ import logic.substitution
 let operator_precedence: fn(string) -> i64 = fn(op: string) -> i64 {
     match op {
         // Comparison operators (low precedence)
-        "=" => { return 700 }
-        "\\=" => { return 700 }
-        "==" => { return 700 }
-        "\\==" => { return 700 }
-        "@<" => { return 700 }
-        "@>" => { return 700 }
-        "@=<" => { return 700 }
-        "@>=" => { return 700 }
-        "=.." => { return 700 }
-        "is" => { return 700 }
-        "<" => { return 700 }
-        ">" => { return 700 }
-        "=<" => { return 700 }
-        ">=" => { return 700 }
-        "=:=" => { return 700 }
-        "=\\=" => { return 700 }
+        "=" => { return 700i64 }
+        "\\=" => { return 700i64 }
+        "==" => { return 700i64 }
+        "\\==" => { return 700i64 }
+        "@<" => { return 700i64 }
+        "@>" => { return 700i64 }
+        "@=<" => { return 700i64 }
+        "@>=" => { return 700i64 }
+        "=.." => { return 700i64 }
+        "is" => { return 700i64 }
+        "<" => { return 700i64 }
+        ">" => { return 700i64 }
+        "=<" => { return 700i64 }
+        ">=" => { return 700i64 }
+        "=:=" => { return 700i64 }
+        "=\\=" => { return 700i64 }
 
         // Module qualification (medium-high)
-        ":" => { return 600 }
+        ":" => { return 600i64 }
 
         // Arithmetic (medium precedence)
-        "+" => { return 500 }
-        "-" => { return 500 }
-        "*" => { return 400 }
-        "/" => { return 400 }
-        "//" => { return 400 }
-        "mod" => { return 400 }
-        "rem" => { return 400 }
+        "+" => { return 500i64 }
+        "-" => { return 500i64 }
+        "*" => { return 400i64 }
+        "/" => { return 400i64 }
+        "//" => { return 400i64 }
+        "mod" => { return 400i64 }
+        "rem" => { return 400i64 }
 
         // Power (high precedence, binds tightly)
-        "^" => { return 200 }
+        "^" => { return 200i64 }
 
-        _ => { return 0 }
+        _ => { return 0i64 }
     }
 }
 
@@ -90,7 +90,7 @@ let term_to_string_prec: fn(Term, i64) -> string = fn(t: Term, parent_prec: i64)
         }
         Compound(functor, args) => {
             // Check if this is a list
-            if functor == LIST_CONS {
+            if functor == list_cons {
                 return list_term_to_string(t)
             }
 
@@ -181,7 +181,7 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
     loop {
         match current {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     break
                 }
                 // Non-empty-list atom as tail
@@ -190,7 +190,7 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
                 break
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             elements = Cons(term_to_string(head), elements)
@@ -260,16 +260,16 @@ let compound_to_functional: fn(Term) -> string = fn(t: Term) -> string {
 /// Convert a clause to its string representation.
 /// Facts: head.
 /// Rules: head :- body.
-pub let clause_to_string: fn(Clause) -> string = fn(clause: Clause) -> string {
-    let head_str: string = term_to_string(clause.head)
-    match clause.body {
+pub let clause_to_string: fn(Clause) -> string = fn(cl: Clause) -> string {
+    let head_str: string = term_to_string(cl.head)
+    match cl.body {
         Nil => {
             // Fact
             return head_str + "."
         }
         _ => {
             // Rule
-            let body_str: string = goals_to_string(clause.body)
+            let body_str: string = goals_to_string(cl.body)
             return head_str + " :- " + body_str + "."
         }
     }
@@ -363,7 +363,7 @@ let is_user_variable: fn(string) -> bool = fn(name: string) -> bool {
         if i >= len {
             break
         }
-        if char_at(name, i) == '_' {
+        if char_at(name, i) == "_" {
             last_underscore = i
         }
         i = i + 1
@@ -460,22 +460,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {
@@ -530,7 +530,10 @@ let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
 
 /// Get character at position in string (as single-char string).
 let char_at: fn(string, i64) -> string = fn(s: string, index: i64) -> string {
-    return std.string.substring(s, index, index + 1)
+    match std.string.substring(s, index, index + 1) {
+        Some(result) => { return result }
+        None => { return "" }
+    }
 }
 
 /// Reverse a list of strings.

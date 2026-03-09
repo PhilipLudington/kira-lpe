@@ -280,10 +280,10 @@ let builtin_is_list: fn(Term, Goals, Substitution) -> BuiltinResult =
 let is_proper_list: fn(Term) -> bool = fn(t: Term) -> bool {
     match t {
         Atom(name) => {
-            return name == EMPTY_LIST
+            return name == empty_list_atom
         }
         Compound(functor, args) => {
-            if functor != LIST_CONS {
+            if functor != list_cons {
                 return false
             }
             match args {
@@ -346,6 +346,9 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                                 None => {
                                     return BFailure
                                 }
+                                _ => {
+                                    return BFailure
+                                }
                             }
                         } else {
                             // Construct a compound term with fresh variables
@@ -356,6 +359,9 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                                     return BSuccess(rest_goals, new_subst)
                                 }
                                 None => {
+                                    return BFailure
+                                }
+                                _ => {
                                     return BFailure
                                 }
                             }
@@ -370,6 +376,9 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                                 return BSuccess(rest_goals, new_subst)
                             }
                             None => {
+                                return BFailure
+                            }
+                            _ => {
                                 return BFailure
                             }
                         }
@@ -398,9 +407,15 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                             None => {
                                 return BFailure
                             }
+                            _ => {
+                                return BFailure
+                            }
                         }
                     }
                     None => {
+                        return BFailure
+                    }
+                    _ => {
                         return BFailure
                     }
                 }
@@ -418,9 +433,15 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                             None => {
                                 return BFailure
                             }
+                            _ => {
+                                return BFailure
+                            }
                         }
                     }
                     None => {
+                        return BFailure
+                    }
+                    _ => {
                         return BFailure
                     }
                 }
@@ -438,9 +459,15 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                             None => {
                                 return BFailure
                             }
+                            _ => {
+                                return BFailure
+                            }
                         }
                     }
                     None => {
+                        return BFailure
+                    }
+                    _ => {
                         return BFailure
                     }
                 }
@@ -491,6 +518,9 @@ let builtin_arg: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
                                     None => {
                                         return BFailure
                                     }
+                                    _ => {
+                                        return BFailure
+                                    }
                                 }
                             }
                             None => {
@@ -515,9 +545,9 @@ let builtin_arg: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
         }
     }
 
-/// Get the Nth element of a list (1-indexed).
-let nth_element[T]: fn(List[T], i64) -> Option[T] = fn(lst: List[T], n: i64) -> Option[T] {
-    var current: List[T] = lst
+/// Get the Nth element of a term list (1-indexed).
+let nth_element: fn(List[Term], i64) -> Option[Term] = fn(lst: List[Term], n: i64) -> Option[Term] {
+    var current: List[Term] = lst
     var idx: i64 = 1
     loop {
         match current {
@@ -570,6 +600,9 @@ let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     None => {
                         return BFailure
                     }
+                    _ => {
+                        return BFailure
+                    }
                 }
             }
 
@@ -582,6 +615,9 @@ let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                         return BSuccess(rest_goals, new_subst)
                     }
                     None => {
+                        return BFailure
+                    }
+                    _ => {
                         return BFailure
                     }
                 }
@@ -597,6 +633,9 @@ let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                         return BSuccess(rest_goals, new_subst)
                     }
                     None => {
+                        return BFailure
+                    }
+                    _ => {
                         return BFailure
                     }
                 }
@@ -623,6 +662,9 @@ let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                                                     None => {
                                                         return BFailure
                                                     }
+                                                    _ => {
+                                                        return BFailure
+                                                    }
                                                 }
                                             }
                                             _ => {
@@ -633,6 +675,9 @@ let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                                                         return BSuccess(rest_goals, new_subst)
                                                     }
                                                     None => {
+                                                        return BFailure
+                                                    }
+                                                    _ => {
                                                         return BFailure
                                                     }
                                                 }
@@ -648,6 +693,9 @@ let builtin_univ: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                                                         return BSuccess(rest_goals, new_subst)
                                                     }
                                                     None => {
+                                                        return BFailure
+                                                    }
+                                                    _ => {
                                                         return BFailure
                                                     }
                                                 }
@@ -703,6 +751,9 @@ let builtin_copy_term: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
             None => {
                 return BFailure
             }
+            _ => {
+                return BFailure
+            }
         }
     }
 
@@ -712,8 +763,8 @@ type VarMapping = List[(string, string)]
 /// Copy a term, creating fresh variables.
 /// Returns (copied_term, updated_mapping, next_var_index).
 let copy_term_impl: fn(Term, VarMapping, i64) -> (Term, VarMapping) =
-    fn(term: Term, mapping: VarMapping, next_idx: i64) -> (Term, VarMapping) {
-        match term {
+    fn(t: Term, mapping: VarMapping, next_idx: i64) -> (Term, VarMapping) {
+        match t {
             Var(name) => {
                 // Check if we've already mapped this variable
                 match lookup_mapping(mapping, name) {
@@ -730,11 +781,11 @@ let copy_term_impl: fn(Term, VarMapping, i64) -> (Term, VarMapping) =
             }
 
             Atom(_) => {
-                return (term, mapping)
+                return (t, mapping)
             }
 
             Num(_) => {
-                return (term, mapping)
+                return (t, mapping)
             }
 
             Compound(functor, args) => {
@@ -764,7 +815,7 @@ let copy_term_list: fn(List[Term], VarMapping, i64) -> (List[Term], VarMapping) 
 /// Count how many new variables were added to mapping.
 let count_new_vars: fn(VarMapping, VarMapping) -> i64 =
     fn(new_mapping: VarMapping, old_mapping: VarMapping) -> i64 {
-        return list_length(new_mapping) - list_length(old_mapping)
+        return mapping_length(new_mapping) - mapping_length(old_mapping)
     }
 
 /// Look up a variable in the mapping.
@@ -885,10 +936,26 @@ let builtin_disjunction: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 // Helper Functions
 // -----------------------------------------------------------------------------
 
-/// Get the length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+/// Get the length of a term list.
+let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Get the length of a var mapping list.
+let mapping_length: fn(VarMapping) -> i64 = fn(lst: VarMapping) -> i64 {
+    var count: i64 = 0
+    var current: VarMapping = lst
     loop {
         match current {
             Nil => { break }
@@ -908,22 +975,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {

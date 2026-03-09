@@ -100,16 +100,16 @@ let builtin_phrase_2: fn(Term, Term, Goals, Substitution) -> GrammarBuiltinResul
 
         // Create the DCG call: rule_name(input_list, [])
         let empty_list: Term = Atom("[]")
-        let dcg_call: Term = add_dcg_args_to_term(walked_rule, walked_input, empty_list)
+        let dcg_call: Result[Term, string] = add_dcg_args_to_term(walked_rule, walked_input, empty_list)
 
         match dcg_call {
-            Err(msg) => {
-                return GBError(msg)
-            }
             Ok(call_term) => {
                 // Add the DCG call as the next goal
                 let new_goals: Goals = Cons(call_term, rest_goals)
                 return GBSuccess(new_goals, subst)
+            }
+            Err(msg) => {
+                return GBError(msg)
             }
         }
     }
@@ -149,16 +149,16 @@ let builtin_phrase_3: fn(Term, Term, Term, Goals, Substitution) -> GrammarBuilti
         let walked_remainder: Term = walk(subst, remainder)
 
         // Create the DCG call: rule_name(input_list, remainder)
-        let dcg_call: Term = add_dcg_args_to_term(walked_rule, walked_input, walked_remainder)
+        let dcg_call: Result[Term, string] = add_dcg_args_to_term(walked_rule, walked_input, walked_remainder)
 
         match dcg_call {
-            Err(msg) => {
-                return GBError(msg)
-            }
             Ok(call_term) => {
                 // Add the DCG call as the next goal
                 let new_goals: Goals = Cons(call_term, rest_goals)
                 return GBSuccess(new_goals, subst)
+            }
+            Err(msg) => {
+                return GBError(msg)
             }
         }
     }
@@ -228,15 +228,15 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
         return "0"
     }
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
     loop {
-        if num == 0 { break }
-        let digit: i64 = num mod 10
+        if value == 0 { break }
+        let digit: i64 = value % 10
         let char: string = match digit {
             0 => { "0" }
             1 => { "1" }
@@ -250,7 +250,7 @@ let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
             _ => { "9" }
         }
         result = char + result
-        num = num / 10
+        value = value / 10
     }
     if is_negative {
         result = "-" + result

@@ -437,7 +437,7 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var num: i64 = n
     loop {
         if num == 0 { break }
-        let digit: i64 = num mod 10
+        let digit: i64 = num % 10
         let char: string = match digit {
             0 => { "0" }
             1 => { "1" }

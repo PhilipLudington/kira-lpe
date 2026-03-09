@@ -54,12 +54,18 @@ pub let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
 
 /// Get character at position as a single-character string.
 pub let char_at: fn(string, i64) -> string = fn(s: string, i: i64) -> string {
-    return std.string.char_at(s, i)
+    match std.string.substring(s, i, i + 1) {
+        Some(result) => { return result }
+        None => { return "" }
+    }
 }
 
 /// Get substring from start to end (exclusive).
 pub let substring: fn(string, i64, i64) -> string = fn(s: string, start: i64, end: i64) -> string {
-    return std.string.substring(s, start, end)
+    match std.string.substring(s, start, end) {
+        Some(result) => { return result }
+        None => { return "" }
+    }
 }
 
 /// Convert i64 to string.
@@ -81,7 +87,7 @@ pub let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
         if num == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = num % 10
         let char: string = digit_to_char(digit)
         result = char + result
         num = num / 10
@@ -113,16 +119,16 @@ pub let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
 
 /// Convert a digit character to its integer value.
 pub let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
-    if c == "0" { return Some(0) }
-    if c == "1" { return Some(1) }
-    if c == "2" { return Some(2) }
-    if c == "3" { return Some(3) }
-    if c == "4" { return Some(4) }
-    if c == "5" { return Some(5) }
-    if c == "6" { return Some(6) }
-    if c == "7" { return Some(7) }
-    if c == "8" { return Some(8) }
-    if c == "9" { return Some(9) }
+    if c == "0" { return Some(0i64) }
+    if c == "1" { return Some(1i64) }
+    if c == "2" { return Some(2i64) }
+    if c == "3" { return Some(3i64) }
+    if c == "4" { return Some(4i64) }
+    if c == "5" { return Some(5i64) }
+    if c == "6" { return Some(6i64) }
+    if c == "7" { return Some(7i64) }
+    if c == "8" { return Some(8i64) }
+    if c == "9" { return Some(9i64) }
     return None
 }
 
@@ -161,8 +167,8 @@ pub let parse_positive_int: fn(string) -> Option[i64] = fn(s: string) -> Option[
 /// Check if all brackets are balanced in the input.
 /// Considers: (), [], {}
 /// Also handles quoted strings where brackets don't count.
-pub let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
-    let len: i64 = string_length(input)
+pub let brackets_balanced: fn(string) -> bool = fn(inp: string) -> bool {
+    let len: i64 = string_length(inp)
     var paren_depth: i64 = 0
     var bracket_depth: i64 = 0
     var brace_depth: i64 = 0
@@ -174,54 +180,45 @@ pub let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
         if i >= len {
             break
         }
-        let c: string = char_at(input, i)
+        let c: string = char_at(inp, i)
 
         // Handle escape sequences in quotes
         if (in_single_quote or in_double_quote) and c == "\\" and i + 1 < len {
-            i = i + 2  // Skip escaped character
-            continue
-        }
-
-        // Toggle quote states
-        if c == "'" and not in_double_quote {
+            i = i + 2
+        } else if c == "'" and not in_double_quote {
             in_single_quote = not in_single_quote
             i = i + 1
-            continue
-        }
-        if c == "\"" and not in_single_quote {
+        } else if c == "\"" and not in_single_quote {
             in_double_quote = not in_double_quote
             i = i + 1
-            continue
+        } else {
+            // Count brackets only outside quotes
+            if not in_single_quote and not in_double_quote {
+                if c == "(" {
+                    paren_depth = paren_depth + 1
+                }
+                if c == ")" {
+                    paren_depth = paren_depth - 1
+                }
+                if c == "[" {
+                    bracket_depth = bracket_depth + 1
+                }
+                if c == "]" {
+                    bracket_depth = bracket_depth - 1
+                }
+                if c == "{" {
+                    brace_depth = brace_depth + 1
+                }
+                if c == "}" {
+                    brace_depth = brace_depth - 1
+                }
+            }
+            i = i + 1
         }
-
-        // Count brackets only outside quotes
-        if not in_single_quote and not in_double_quote {
-            if c == "(" {
-                paren_depth = paren_depth + 1
-            }
-            if c == ")" {
-                paren_depth = paren_depth - 1
-            }
-            if c == "[" {
-                bracket_depth = bracket_depth + 1
-            }
-            if c == "]" {
-                bracket_depth = bracket_depth - 1
-            }
-            if c == "{" {
-                brace_depth = brace_depth + 1
-            }
-            if c == "}" {
-                brace_depth = brace_depth - 1
-            }
-        }
-
-        i = i + 1
     }
 
     // Balanced if all depths are zero and not in a quote
-    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0
-        and not in_single_quote and not in_double_quote
+    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0 and not in_single_quote and not in_double_quote
 }
 
 // -----------------------------------------------------------------------------
@@ -229,45 +226,45 @@ pub let brackets_balanced: fn(string) -> bool = fn(input: string) -> bool {
 // -----------------------------------------------------------------------------
 
 /// Check if input is a special command that is always complete.
-pub let is_special_command: fn(string) -> bool = fn(input: string) -> bool {
-    if input == "halt." or input == "halt" {
+pub let is_special_command: fn(string) -> bool = fn(inp: string) -> bool {
+    if inp == "halt." or inp == "halt" {
         return true
     }
-    if input == "listing." or input == "listing" {
+    if inp == "listing." or inp == "listing" {
         return true
     }
-    if input == "help." or input == "help" {
+    if inp == "help." or inp == "help" {
         return true
     }
-    if input == ";" {
+    if inp == ";" {
         return true
     }
-    if string_length(input) == 0 {
+    if string_length(inp) == 0 {
         return true
     }
     // Check for listing(pred/N) pattern
-    if string_length(input) >= 8 and substring(input, 0, 8) == "listing(" {
+    if string_length(inp) >= 8 and substring(inp, 0, 8) == "listing(" {
         return true
     }
     return false
 }
 
 /// Check if input is complete and doesn't need more lines.
-pub let is_complete_input: fn(string) -> bool = fn(input: string) -> bool {
+pub let is_complete_input: fn(string) -> bool = fn(inp: string) -> bool {
     // Special commands are always complete
-    if is_special_command(input) {
+    if is_special_command(inp) {
         return true
     }
     // Consult syntax [filename] is complete when balanced
-    if string_length(input) > 0 and char_at(input, 0) == "[" {
-        return brackets_balanced(input)
+    if string_length(inp) > 0 and char_at(inp, 0) == "[" {
+        return brackets_balanced(inp)
     }
     return false
 }
 
 /// Check if input needs continuation (more lines).
-pub let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
-    let len: i64 = string_length(input)
+pub let needs_continuation: fn(string) -> bool = fn(inp: string) -> bool {
+    let len: i64 = string_length(inp)
 
     // Empty input doesn't need continuation
     if len == 0 {
@@ -275,7 +272,7 @@ pub let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
     }
 
     // Check for unbalanced brackets
-    if not brackets_balanced(input) {
+    if not brackets_balanced(inp) {
         return true
     }
 
@@ -286,7 +283,7 @@ pub let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
         if i < 0 {
             break
         }
-        let c: string = char_at(input, i)
+        let c: string = char_at(inp, i)
         if c != " " and c != "\t" and c != "\n" and c != "\r" {
             if c == "." {
                 return false  // Ends with period, complete
@@ -301,15 +298,15 @@ pub let needs_continuation: fn(string) -> bool = fn(input: string) -> bool {
 }
 
 /// Ensure input ends with a dot (for parser compatibility).
-pub let ensure_trailing_dot: fn(string) -> string = fn(input: string) -> string {
-    let len: i64 = string_length(input)
+pub let ensure_trailing_dot: fn(string) -> string = fn(inp: string) -> string {
+    let len: i64 = string_length(inp)
     if len == 0 {
         return "."
     }
-    if char_at(input, len - 1) == "." {
-        return input
+    if char_at(inp, len - 1) == "." {
+        return inp
     }
-    return input + "."
+    return inp + "."
 }
 
 /// Normalize a file path (for consult command).

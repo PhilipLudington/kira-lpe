@@ -46,7 +46,7 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
         // Base case: append([], L, L)
         match l1 {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     // Unify L2 with result
                     match unify(l2, res, subst) {
                         Some(new_subst) => {
@@ -55,12 +55,15 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                         None => {
                             return BFailure
                         }
+                        _ => {
+                            return BFailure
+                        }
                     }
                 }
                 return BError("Type error in append/3: first argument must be a list, got atom '" + name + "'")
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     // Recursive case: append([H|T1], L2, [H|T3]) :- append(T1, L2, T3)
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
@@ -68,7 +71,7 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                             let result_tail: Term = Var("_AppendTail")
 
                             // Result should unify with [head | result_tail]
-                            let result_pattern: Term = Compound(LIST_CONS,
+                            let result_pattern: Term = Compound(list_cons,
                                 Cons(head, Cons(result_tail, Nil)))
 
                             match unify(res, result_pattern, subst) {
@@ -80,6 +83,9 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                                     return BSuccess(new_goals, new_subst)
                                 }
                                 None => {
+                                    return BFailure
+                                }
+                                _ => {
                                     return BFailure
                                 }
                             }
@@ -98,18 +104,20 @@ pub let builtin_append: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                 // For now, if the result is known, we can try to infer
                 match res {
                     Atom(name) => {
-                        if name == EMPTY_LIST {
+                        if name == empty_list_atom {
                             // result is [], so l1 must be [] and l2 must be []
-                            match unify(l1, Atom(EMPTY_LIST), subst) {
+                            match unify(l1, Atom(empty_list_atom), subst) {
                                 Some(s1) => {
-                                    match unify(l2, Atom(EMPTY_LIST), s1) {
+                                    match unify(l2, Atom(empty_list_atom), s1) {
                                         Some(s2) => {
                                             return BSuccess(rest_goals, s2)
                                         }
                                         None => { return BFailure }
+                                        _ => { return BFailure }
                                     }
                                 }
                                 None => { return BFailure }
+                                _ => { return BFailure }
                             }
                         }
                         return BError("Instantiation error in append/3: first argument must be bound when result is not []")
@@ -136,14 +144,14 @@ pub let builtin_member: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 
         match l {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     // Empty list has no members
                     return BFailure
                 }
                 return BError("Type error in member/2: second argument must be a list")
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             // Try to unify elem with head (member(X, [X|_]))
@@ -158,6 +166,9 @@ pub let builtin_member: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                                         Cons(elem, Cons(tail, Nil)))
                                     let new_goals: Goals = Cons(recursive_goal, rest_goals)
                                     return BSuccess(new_goals, subst)
+                                }
+                                _ => {
+                                    return BFailure
                                 }
                             }
                         }
@@ -198,6 +209,9 @@ pub let builtin_length: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     None => {
                         return BFailure
                     }
+                    _ => {
+                        return BFailure
+                    }
                 }
             }
             None => {
@@ -222,13 +236,13 @@ let compute_list_length: fn(Term) -> Option[i64] = fn(lst: Term) -> Option[i64] 
     loop {
         match current {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     return Some(count)
                 }
                 return None
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(_, Cons(tail, Nil)) => {
                             count = count + 1
@@ -271,6 +285,9 @@ pub let builtin_reverse: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     None => {
                         return BFailure
                     }
+                    _ => {
+                        return BFailure
+                    }
                 }
             }
             None => {
@@ -302,6 +319,9 @@ pub let builtin_nth0: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult
                             None => {
                                 return BFailure
                             }
+                            _ => {
+                                return BFailure
+                            }
                         }
                     }
                     None => {
@@ -330,7 +350,7 @@ let get_nth_element: fn(Term, i64) -> Option[Term] = fn(lst: Term, index: i64) -
                 return None
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             if i == index {
@@ -369,6 +389,9 @@ pub let builtin_last: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     None => {
                         return BFailure
                     }
+                    _ => {
+                        return BFailure
+                    }
                 }
             }
             None => {
@@ -385,13 +408,13 @@ let get_last_element: fn(Term) -> Option[Term] = fn(lst: Term) -> Option[Term] {
     loop {
         match current {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     return last
                 }
                 return None
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             last = Some(head)
@@ -423,14 +446,14 @@ pub let builtin_select: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
 
         match l {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     // select from empty list fails
                     return BFailure
                 }
                 return BError("Type error in select/3: second argument must be a list")
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             // Try to select the head element
@@ -445,7 +468,7 @@ pub let builtin_select: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                                             // Unification failed, try selecting from tail
                                             // select(E, [H|T], [H|R]) :- select(E, T, R)
                                             let rest_var: Term = Var("_SelectRest")
-                                            let new_rest: Term = Compound(LIST_CONS,
+                                            let new_rest: Term = Compound(list_cons,
                                                 Cons(head, Cons(rest_var, Nil)))
                                             match unify(rest, new_rest, subst) {
                                                 Some(s3) => {
@@ -457,7 +480,13 @@ pub let builtin_select: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                                                 None => {
                                                     return BFailure
                                                 }
+                                                _ => {
+                                                    return BFailure
+                                                }
                                             }
+                                        }
+                                        _ => {
+                                            return BFailure
                                         }
                                     }
                                 }
@@ -465,7 +494,7 @@ pub let builtin_select: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                                     // Head doesn't match elem, try selecting from tail
                                     // select(E, [H|T], [H|R]) :- select(E, T, R)
                                     let rest_var: Term = Var("_SelectRest")
-                                    let new_rest: Term = Compound(LIST_CONS,
+                                    let new_rest: Term = Compound(list_cons,
                                         Cons(head, Cons(rest_var, Nil)))
                                     match unify(rest, new_rest, subst) {
                                         Some(s1) => {
@@ -477,7 +506,13 @@ pub let builtin_select: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResu
                                         None => {
                                             return BFailure
                                         }
+                                        _ => {
+                                            return BFailure
+                                        }
                                     }
+                                }
+                                _ => {
+                                    return BFailure
                                 }
                             }
                         }
@@ -509,13 +544,16 @@ pub let builtin_permutation: fn(Term, Term, Goals, Substitution) -> BuiltinResul
 
         match l {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     // permutation([], [])
-                    match unify(p, Atom(EMPTY_LIST), subst) {
+                    match unify(p, Atom(empty_list_atom), subst) {
                         Some(new_subst) => {
                             return BSuccess(rest_goals, new_subst)
                         }
                         None => {
+                            return BFailure
+                        }
+                        _ => {
                             return BFailure
                         }
                     }
@@ -523,13 +561,13 @@ pub let builtin_permutation: fn(Term, Term, Goals, Substitution) -> BuiltinResul
                 return BError("Type error in permutation/2: first argument must be a list")
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     // permutation(L, [H|T]) :- select(H, L, R), permutation(R, T)
                     let head_var: Term = Var("_PermHead")
                     let tail_var: Term = Var("_PermTail")
                     let rest_var: Term = Var("_PermRest")
 
-                    let perm_pattern: Term = Compound(LIST_CONS,
+                    let perm_pattern: Term = Compound(list_cons,
                         Cons(head_var, Cons(tail_var, Nil)))
 
                     match unify(p, perm_pattern, subst) {
@@ -543,6 +581,9 @@ pub let builtin_permutation: fn(Term, Term, Goals, Substitution) -> BuiltinResul
                             return BSuccess(new_goals, s1)
                         }
                         None => {
+                            return BFailure
+                        }
+                        _ => {
                             return BFailure
                         }
                     }

@@ -29,11 +29,11 @@ let empty_prog: fn() -> Program = fn() -> Program {
 let int_list: fn(List[i64]) -> Term = fn(nums: List[i64]) -> Term {
     match nums {
         Nil => {
-            return Atom(EMPTY_LIST)
+            return Atom(empty_list_atom)
         }
         Cons(n, rest) => {
             let rest_term: Term = int_list(rest)
-            return Compound(LIST_CONS, Cons(Num(n), Cons(rest_term, Nil)))
+            return Compound(list_cons, Cons(Num(n), Cons(rest_term, Nil)))
         }
     }
 }
@@ -42,11 +42,11 @@ let int_list: fn(List[i64]) -> Term = fn(nums: List[i64]) -> Term {
 let atom_list: fn(List[string]) -> Term = fn(names: List[string]) -> Term {
     match names {
         Nil => {
-            return Atom(EMPTY_LIST)
+            return Atom(empty_list_atom)
         }
         Cons(name, rest) => {
             let rest_term: Term = atom_list(rest)
-            return Compound(LIST_CONS, Cons(Atom(name), Cons(rest_term, Nil)))
+            return Compound(list_cons, Cons(Atom(name), Cons(rest_term, Nil)))
         }
     }
 }
@@ -83,7 +83,7 @@ let test_append_empty_first: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([], [1, 2], X)
-    let list1: Term = Atom(EMPTY_LIST)
+    let list1: Term = Atom(empty_list_atom)
     let list2: Term = int_list(Cons(1, Cons(2, Nil)))
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
@@ -107,7 +107,7 @@ let test_append_empty_second: fn() -> void = fn() -> void {
 
     // Query: append([1, 2], [], X)
     let list1: Term = int_list(Cons(1, Cons(2, Nil)))
-    let list2: Term = Atom(EMPTY_LIST)
+    let list2: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
         Nil
@@ -129,7 +129,7 @@ let test_append_both_empty: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([], [], X)
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("append", Cons(empty, Cons(empty, Cons(Var("X"), Nil)))),
         Nil
@@ -269,11 +269,11 @@ let test_member_not_found: fn() -> void = fn() -> void {
     return
 }
 
-let test_member_empty_list: fn() -> void = fn() -> void {
+let test_member_empty_list_atom: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: member(1, [])
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("member", Cons(Num(1), Cons(empty, Nil))),
         Nil
@@ -337,7 +337,7 @@ let test_length_empty: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: length([], X)
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("length", Cons(empty, Cons(Var("X"), Nil))),
         Nil
@@ -423,7 +423,7 @@ let test_reverse_empty: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: reverse([], X)
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("reverse", Cons(empty, Cons(Var("X"), Nil))),
         Nil
@@ -685,7 +685,7 @@ let test_last_empty_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: last([], X) - empty list has no last element
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("last", Cons(empty, Cons(Var("X"), Nil))),
         Nil
@@ -743,7 +743,7 @@ let test_last_verify_fails: fn() -> void = fn() -> void {
 // =============================================================================
 
 let test_try_list_builtin_append: fn() -> void = fn() -> void {
-    let list: Term = Atom(EMPTY_LIST)
+    let list: Term = Atom(empty_list_atom)
     let goal: Term = Compound("append", Cons(list, Cons(list, Cons(Var("X"), Nil))))
     let result: BuiltinResult = try_list_builtin(goal, Nil, empty_subst())
     assert(is_builtin_success(result), "append/3 should return success")
@@ -922,7 +922,7 @@ let test_select_empty: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: select(1, [], X)
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("select", Cons(Num(1), Cons(empty, Cons(Var("X"), Nil)))),
         Nil
@@ -952,7 +952,7 @@ let test_select_single: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let empty: Term = Atom(EMPTY_LIST)
+            let empty: Term = Atom(empty_list_atom)
             assert(term_equals(x_val, empty), "select(1, [1], X) should give X = []")
         }
         _ => { assert(false, "select(1, [1], X) should succeed") }
@@ -991,7 +991,7 @@ let test_permutation_empty: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: permutation([], X)
-    let empty: Term = Atom(EMPTY_LIST)
+    let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("permutation", Cons(empty, Cons(Var("X"), Nil))),
         Nil

@@ -1,0 +1,7 @@
+[package]
+name = "kira-lpe"
+version = "0.1.0"
+description = "Prolog-style logic programming engine written in Kira"
+
+[modules]
+logic = "logic"

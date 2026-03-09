@@ -1,0 +1,6 @@
+[package]
+name = "parser"
+
+[modules]
+lexer = "lexer.ki"
+parser = "parser.ki"

@@ -12,6 +12,7 @@ import logic.clause
 import logic.program
 import logic.resolve
 import logic.builtins.control
+import logic.builtins.dispatch
 
 // -----------------------------------------------------------------------------
 // Test Helpers
@@ -314,7 +315,7 @@ let test_unify_with_list: fn() -> void = fn() -> void {
     // [H | T] is Compound(".", [H, T])
     // [1, 2, 3] is Compound(".", [1, Compound(".", [2, Compound(".", [3, []])])])
 
-    let left: Term = Compound(LIST_CONS, Cons(Var("H"), Cons(Var("T"), Nil)))
+    let left: Term = Compound(list_cons, Cons(Var("H"), Cons(Var("T"), Nil)))
     let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
 
     let query: Goals = Cons(

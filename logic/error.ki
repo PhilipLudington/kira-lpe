@@ -8,6 +8,7 @@ module logic.error
 
 import logic.term
 import logic.parser.lexer
+import logic.substitution
 
 // =============================================================================
 // Source Location Types
@@ -436,9 +437,6 @@ pub type QueryResultE =
     | FailureE                         // No (more) solutions
     | ErrorE(RuntimeError)             // Runtime error occurred
 
-/// Import Substitution type for the result.
-import logic.substitution
-
 // =============================================================================
 // Helper Functions
 // =============================================================================
@@ -548,22 +546,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {

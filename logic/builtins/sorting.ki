@@ -37,33 +37,33 @@ pub let compare_terms: fn(Term, Term) -> i64 = fn(t1: Term, t2: Term) -> i64 {
         }
         // Var < everything else
         (Var(_), _) => {
-            return -1
+            return -1i64
         }
         (_, Var(_)) => {
-            return 1
+            return 1i64
         }
         // Num vs Num: compare values
         (Num(v1), Num(v2)) => {
             if v1 < v2 {
-                return -1
+                return -1i64
             }
             if v1 > v2 {
-                return 1
+                return 1i64
             }
-            return 0
+            return 0i64
         }
         // Num < Atom, Compound
         (Num(_), Atom(_)) => {
-            return -1
+            return -1i64
         }
         (Num(_), Compound(_, _)) => {
-            return -1
+            return -1i64
         }
         (Atom(_), Num(_)) => {
-            return 1
+            return 1i64
         }
         (Compound(_, _), Num(_)) => {
-            return 1
+            return 1i64
         }
         // Atom vs Atom: compare names
         (Atom(n1), Atom(n2)) => {
@@ -71,10 +71,10 @@ pub let compare_terms: fn(Term, Term) -> i64 = fn(t1: Term, t2: Term) -> i64 {
         }
         // Atom < Compound
         (Atom(_), Compound(_, _)) => {
-            return -1
+            return -1i64
         }
         (Compound(_, _), Atom(_)) => {
-            return 1
+            return 1i64
         }
         // Compound vs Compound: compare arity, functor, then args
         (Compound(f1, args1), Compound(f2, args2)) => {
@@ -82,10 +82,10 @@ pub let compare_terms: fn(Term, Term) -> i64 = fn(t1: Term, t2: Term) -> i64 {
             let arity1: i64 = kira_list_length(args1)
             let arity2: i64 = kira_list_length(args2)
             if arity1 < arity2 {
-                return -1
+                return -1i64
             }
             if arity1 > arity2 {
-                return 1
+                return 1i64
             }
             // Same arity, compare functor names
             let functor_cmp: i64 = compare_strings(f1, f2)
@@ -103,13 +103,13 @@ let compare_term_lists: fn(List[Term], List[Term]) -> i64 =
     fn(ts1: List[Term], ts2: List[Term]) -> i64 {
         match (ts1, ts2) {
             (Nil, Nil) => {
-                return 0
+                return 0i64
             }
             (Nil, _) => {
-                return -1
+                return -1i64
             }
             (_, Nil) => {
-                return 1
+                return 1i64
             }
             (Cons(h1, t1), Cons(h2, t2)) => {
                 let cmp: i64 = compare_terms(h1, h2)
@@ -126,12 +126,12 @@ let compare_term_lists: fn(List[Term], List[Term]) -> i64 =
 let compare_strings: fn(string, string) -> i64 = fn(s1: string, s2: string) -> i64 {
     // Use built-in string comparison
     if s1 < s2 {
-        return -1
+        return -1i64
     }
     if s1 > s2 {
-        return 1
+        return 1i64
     }
-    return 0
+    return 0i64
 }
 
 /// Get length of a Kira list.
@@ -244,13 +244,13 @@ pub let term_to_kira_list: fn(Term) -> Option[List[Term]] = fn(lst: Term) -> Opt
     loop {
         match current {
             Atom(name) => {
-                if name == EMPTY_LIST {
+                if name == empty_list_atom {
                     return Some(reverse_term_list(result))
                 }
                 return None
             }
             Compound(functor, args) => {
-                if functor == LIST_CONS {
+                if functor == list_cons {
                     match args {
                         Cons(head, Cons(tail, Nil)) => {
                             result = Cons(head, result)
@@ -278,11 +278,11 @@ pub let term_to_kira_list: fn(Term) -> Option[List[Term]] = fn(lst: Term) -> Opt
 pub let kira_list_to_term: fn(List[Term]) -> Term = fn(elements: List[Term]) -> Term {
     match elements {
         Nil => {
-            return Atom(EMPTY_LIST)
+            return Atom(empty_list_atom)
         }
         Cons(head, tail) => {
             let tail_term: Term = kira_list_to_term(tail)
-            return Compound(LIST_CONS, Cons(head, Cons(tail_term, Nil)))
+            return Compound(list_cons, Cons(head, Cons(tail_term, Nil)))
         }
     }
 }
@@ -327,6 +327,9 @@ pub let builtin_msort: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                     None => {
                         return BFailure
                     }
+                    _ => {
+                        return BFailure
+                    }
                 }
             }
             None => {
@@ -362,6 +365,9 @@ pub let builtin_sort: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
                         return BSuccess(rest_goals, new_subst)
                     }
                     None => {
+                        return BFailure
+                    }
+                    _ => {
                         return BFailure
                     }
                 }

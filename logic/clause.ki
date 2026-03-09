@@ -151,16 +151,16 @@ pub let make_clause_at: fn(Term, List[Term], ClauseLocation) -> Clause =
 // -----------------------------------------------------------------------------
 
 /// Check if a clause is a fact (has empty body).
-pub let is_fact: fn(Clause) -> bool = fn(clause: Clause) -> bool {
-    match clause.body {
+pub let is_fact: fn(Clause) -> bool = fn(cl: Clause) -> bool {
+    match cl.body {
         Nil => { return true }
         _ => { return false }
     }
 }
 
 /// Check if a clause is a rule (has non-empty body).
-pub let is_rule: fn(Clause) -> bool = fn(clause: Clause) -> bool {
-    match clause.body {
+pub let is_rule: fn(Clause) -> bool = fn(cl: Clause) -> bool {
+    match cl.body {
         Nil => { return false }
         _ => { return true }
     }
@@ -169,8 +169,8 @@ pub let is_rule: fn(Clause) -> bool = fn(clause: Clause) -> bool {
 /// Get the predicate name and arity from a clause head.
 /// Returns None if the head is not an atom or compound term.
 pub let clause_predicate: fn(Clause) -> Option[(string, i64)] =
-    fn(clause: Clause) -> Option[(string, i64)] {
-        return functor_arity(clause.head)
+    fn(cl: Clause) -> Option[(string, i64)] {
+        return functor_arity(cl.head)
     }
 
 // -----------------------------------------------------------------------------
@@ -179,8 +179,8 @@ pub let clause_predicate: fn(Clause) -> Option[(string, i64)] =
 
 /// Collect all variable names that appear in a term.
 let collect_vars_term: fn(Term, List[string]) -> List[string] =
-    fn(term: Term, acc: List[string]) -> List[string] {
-        match term {
+    fn(t: Term, acc: List[string]) -> List[string] {
+        match t {
             Var(name) => {
                 if string_in_list(name, acc) {
                     return acc
@@ -214,9 +214,9 @@ let collect_vars_list: fn(List[Term], List[string]) -> List[string] =
     }
 
 /// Get all variables in a clause (head and body).
-pub let clause_vars: fn(Clause) -> List[string] = fn(clause: Clause) -> List[string] {
-    let head_vars: List[string] = collect_vars_term(clause.head, Nil)
-    return collect_vars_list(clause.body, head_vars)
+pub let clause_vars: fn(Clause) -> List[string] = fn(cl: Clause) -> List[string] {
+    let head_vars: List[string] = collect_vars_term(cl.head, Nil)
+    return collect_vars_list(cl.body, head_vars)
 }
 
 // -----------------------------------------------------------------------------
@@ -224,16 +224,16 @@ pub let clause_vars: fn(Clause) -> List[string] = fn(clause: Clause) -> List[str
 // -----------------------------------------------------------------------------
 
 /// Rename a single term's variables using a suffix.
-let rename_term: fn(Term, string) -> Term = fn(term: Term, suffix: string) -> Term {
-    match term {
+let rename_term: fn(Term, string) -> Term = fn(t: Term, suffix: string) -> Term {
+    match t {
         Var(name) => {
             return Var(name + suffix)
         }
         Atom(_) => {
-            return term
+            return t
         }
         Num(_) => {
-            return term
+            return t
         }
         Compound(functor, args) => {
             let new_args: List[Term] = rename_term_list(args, suffix)
@@ -266,14 +266,14 @@ let rename_term_list: fn(List[Term], string) -> List[Term] =
 ///   rename_variables(parent(X, Y) :- ..., 5)
 ///   => (parent(X_5, Y_5) :- ..., 6)
 pub let rename_variables: fn(Clause, i64) -> (Clause, i64) =
-    fn(clause: Clause, counter: i64) -> (Clause, i64) {
+    fn(cl: Clause, counter: i64) -> (Clause, i64) {
         let suffix: string = "_" + int_to_string(counter)
-        let new_head: Term = rename_term(clause.head, suffix)
-        let new_body: List[Term] = rename_term_list(clause.body, suffix)
+        let new_head: Term = rename_term(cl.head, suffix)
+        let new_body: List[Term] = rename_term_list(cl.body, suffix)
         let new_clause: Clause = Clause {
             head: new_head,
             body: new_body,
-            location: clause.location  // Preserve the original location
+            location: cl.location  // Preserve the original location
         }
         return (new_clause, counter + 1)
     }
@@ -283,16 +283,16 @@ pub let rename_variables: fn(Clause, i64) -> (Clause, i64) =
 // -----------------------------------------------------------------------------
 
 /// Convert a clause to its string representation.
-pub let clause_to_string: fn(Clause) -> string = fn(clause: Clause) -> string {
-    let head_str: string = term_to_string(clause.head)
-    match clause.body {
+pub let clause_to_string: fn(Clause) -> string = fn(cl: Clause) -> string {
+    let head_str: string = term_to_string(cl.head)
+    match cl.body {
         Nil => {
             // Fact
             return head_str + "."
         }
         _ => {
             // Rule
-            let body_str: string = goals_to_string(clause.body)
+            let body_str: string = goals_to_string(cl.body)
             return head_str + " :- " + body_str + "."
         }
     }
@@ -343,22 +343,22 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     }
 
     var result: string = ""
-    var num: i64 = n
+    var value: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if value < 0 {
         is_negative = true
-        num = -num
+        value = -value
     }
 
     loop {
-        if num == 0 {
+        if value == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = value % 10
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        value = value / 10
     }
 
     if is_negative {

@@ -796,16 +796,16 @@ let parse_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
 /// Convert a digit character to its numeric value.
 let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
     match c {
-        "0" => { return Some(0) }
-        "1" => { return Some(1) }
-        "2" => { return Some(2) }
-        "3" => { return Some(3) }
-        "4" => { return Some(4) }
-        "5" => { return Some(5) }
-        "6" => { return Some(6) }
-        "7" => { return Some(7) }
-        "8" => { return Some(8) }
-        "9" => { return Some(9) }
+        "0" => { return Some(0i64) }
+        "1" => { return Some(1i64) }
+        "2" => { return Some(2i64) }
+        "3" => { return Some(3i64) }
+        "4" => { return Some(4i64) }
+        "5" => { return Some(5i64) }
+        "6" => { return Some(6i64) }
+        "7" => { return Some(7i64) }
+        "8" => { return Some(8i64) }
+        "9" => { return Some(9i64) }
         _ => { return None }
     }
 }
@@ -829,7 +829,7 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
         if num == 0 {
             break
         }
-        let digit: i64 = num mod 10
+        let digit: i64 = num % 10
         let char: string = digit_to_char(digit)
         result = char + result
         num = num / 10
