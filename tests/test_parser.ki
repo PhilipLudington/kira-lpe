@@ -18,8 +18,8 @@ let check_term: fn(string, Term) -> bool =
     fn(input: string, expected: Term) -> bool {
         let result: Result[Term, ParseError] = parse_term_string(input)
         match result {
-            Ok(term) => {
-                return term_equals(term, expected)
+            Ok(parsed_term) => {
+                return term_equals(parsed_term, expected)
             }
             Err(_) => {
                 return false
@@ -32,11 +32,11 @@ let check_clause: fn(string, Term, List[Term]) -> bool =
     fn(input: string, expected_head: Term, expected_body: List[Term]) -> bool {
         let result: Result[Clause, ParseError] = parse_clause_string(input)
         match result {
-            Ok(clause) => {
-                if not term_equals(clause.head, expected_head) {
+            Ok(parsed_clause) => {
+                if not term_equals(parsed_clause.head, expected_head) {
                     return false
                 }
-                return term_list_equals(clause.body, expected_body)
+                return term_list_equals(parsed_clause.body, expected_body)
             }
             Err(_) => {
                 return false
@@ -108,9 +108,9 @@ let term_list_equals: fn(List[Term], List[Term]) -> bool =
     }
 
 /// Get length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+let list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Clause] = lst
     loop {
         match current {
             Nil => { break }
@@ -171,22 +171,22 @@ let test_parse_named_underscore_variable: fn() -> void = fn() -> void {
 // -----------------------------------------------------------------------------
 
 let test_parse_zero: fn() -> void = fn() -> void {
-    assert(check_term("0", Num(0)), "Should parse zero")
+    assert(check_term("0", Num(0_i64)), "Should parse zero")
     return
 }
 
 let test_parse_positive_number: fn() -> void = fn() -> void {
-    assert(check_term("42", Num(42)), "Should parse positive number")
+    assert(check_term("42", Num(42_i64)), "Should parse positive number")
     return
 }
 
 let test_parse_negative_number: fn() -> void = fn() -> void {
-    assert(check_term("-7", Num(-7)), "Should parse negative number")
+    assert(check_term("-7", Num(-7_i64)), "Should parse negative number")
     return
 }
 
 let test_parse_large_number: fn() -> void = fn() -> void {
-    assert(check_term("1234567890", Num(1234567890)), "Should parse large number")
+    assert(check_term("1234567890", Num(1234567890_i64)), "Should parse large number")
     return
 }
 
@@ -207,7 +207,7 @@ let test_parse_compound_two_args: fn() -> void = fn() -> void {
 }
 
 let test_parse_compound_three_args: fn() -> void = fn() -> void {
-    let expected: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Cons(Var("X"), Nil))))
+    let expected: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1_i64), Cons(Var("X"), Nil))))
     assert(check_term("foo(a, 1, X)", expected), "Should parse compound with three args")
     return
 }
@@ -220,7 +220,7 @@ let test_parse_nested_compound: fn() -> void = fn() -> void {
 }
 
 let test_parse_deeply_nested: fn() -> void = fn() -> void {
-    let c: Term = Compound("c", Cons(Num(1), Nil))
+    let c: Term = Compound("c", Cons(Num(1_i64), Nil))
     let b: Term = Compound("b", Cons(c, Nil))
     let expected: Term = Compound("a", Cons(b, Nil))
     assert(check_term("a(b(c(1)))", expected), "Should parse deeply nested compound")
@@ -237,13 +237,13 @@ let test_parse_empty_list: fn() -> void = fn() -> void {
 }
 
 let test_parse_single_element_list: fn() -> void = fn() -> void {
-    let expected: Term = cons_term(Num(1), Atom("[]"))
+    let expected: Term = cons_term(Num(1_i64), Atom("[]"))
     assert(check_term("[1]", expected), "Should parse single element list")
     return
 }
 
 let test_parse_multi_element_list: fn() -> void = fn() -> void {
-    let expected: Term = cons_term(Num(1), cons_term(Num(2), cons_term(Num(3), Atom("[]"))))
+    let expected: Term = cons_term(Num(1_i64), cons_term(Num(2_i64), cons_term(Num(3_i64), Atom("[]"))))
     assert(check_term("[1, 2, 3]", expected), "Should parse multi element list")
     return
 }
@@ -267,14 +267,14 @@ let test_parse_list_with_tail: fn() -> void = fn() -> void {
 }
 
 let test_parse_list_multiple_elements_with_tail: fn() -> void = fn() -> void {
-    let expected: Term = cons_term(Num(1), cons_term(Num(2), Var("Rest")))
+    let expected: Term = cons_term(Num(1_i64), cons_term(Num(2_i64), Var("Rest")))
     assert(check_term("[1, 2 | Rest]", expected), "Should parse list with multiple elements and tail")
     return
 }
 
 let test_parse_nested_list: fn() -> void = fn() -> void {
-    let inner: Term = cons_term(Num(1), cons_term(Num(2), Atom("[]")))
-    let expected: Term = cons_term(inner, cons_term(Num(3), Atom("[]")))
+    let inner: Term = cons_term(Num(1_i64), cons_term(Num(2_i64), Atom("[]")))
+    let expected: Term = cons_term(inner, cons_term(Num(3_i64), Atom("[]")))
     assert(check_term("[[1, 2], 3]", expected), "Should parse nested list")
     return
 }
@@ -284,50 +284,50 @@ let test_parse_nested_list: fn() -> void = fn() -> void {
 // -----------------------------------------------------------------------------
 
 let test_parse_equals_op: fn() -> void = fn() -> void {
-    let expected: Term = Compound("=", Cons(Var("X"), Cons(Num(1), Nil)))
+    let expected: Term = Compound("=", Cons(Var("X"), Cons(Num(1_i64), Nil)))
     assert(check_term("X = 1", expected), "Should parse equals operator")
     return
 }
 
 let test_parse_plus_op: fn() -> void = fn() -> void {
-    let expected: Term = Compound("+", Cons(Var("X"), Cons(Num(1), Nil)))
+    let expected: Term = Compound("+", Cons(Var("X"), Cons(Num(1_i64), Nil)))
     assert(check_term("X + 1", expected), "Should parse plus operator")
     return
 }
 
 let test_parse_minus_op: fn() -> void = fn() -> void {
-    let expected: Term = Compound("-", Cons(Var("X"), Cons(Num(1), Nil)))
+    let expected: Term = Compound("-", Cons(Var("X"), Cons(Num(1_i64), Nil)))
     assert(check_term("X - 1", expected), "Should parse minus operator")
     return
 }
 
 let test_parse_multiply_op: fn() -> void = fn() -> void {
-    let expected: Term = Compound("*", Cons(Var("X"), Cons(Num(2), Nil)))
+    let expected: Term = Compound("*", Cons(Var("X"), Cons(Num(2_i64), Nil)))
     assert(check_term("X * 2", expected), "Should parse multiply operator")
     return
 }
 
 let test_parse_divide_op: fn() -> void = fn() -> void {
-    let expected: Term = Compound("/", Cons(Var("X"), Cons(Num(2), Nil)))
+    let expected: Term = Compound("/", Cons(Var("X"), Cons(Num(2_i64), Nil)))
     assert(check_term("X / 2", expected), "Should parse divide operator")
     return
 }
 
 let test_parse_comparison_less: fn() -> void = fn() -> void {
-    let expected: Term = Compound("<", Cons(Var("X"), Cons(Num(10), Nil)))
+    let expected: Term = Compound("<", Cons(Var("X"), Cons(Num(10_i64), Nil)))
     assert(check_term("X < 10", expected), "Should parse less than operator")
     return
 }
 
 let test_parse_comparison_greater: fn() -> void = fn() -> void {
-    let expected: Term = Compound(">", Cons(Var("X"), Cons(Num(0), Nil)))
+    let expected: Term = Compound(">", Cons(Var("X"), Cons(Num(0_i64), Nil)))
     assert(check_term("X > 0", expected), "Should parse greater than operator")
     return
 }
 
 let test_parse_is_operator: fn() -> void = fn() -> void {
     // Note: 'is' is tokenized as an atom, so this tests is(X, 1+2)
-    let right: Term = Compound("+", Cons(Num(1), Cons(Num(2), Nil)))
+    let right: Term = Compound("+", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
     let expected: Term = Compound("is", Cons(Var("X"), Cons(right, Nil)))
     assert(check_term("is(X, 1 + 2)", expected), "Should parse is as compound")
     return
@@ -496,7 +496,7 @@ let test_error_missing_dot: fn() -> void = fn() -> void {
 
 let test_parse_deeply_nested_list: fn() -> void = fn() -> void {
     // [[[1]]]
-    let l1: Term = cons_term(Num(1), Atom("[]"))
+    let l1: Term = cons_term(Num(1_i64), Atom("[]"))
     let l2: Term = cons_term(l1, Atom("[]"))
     let expected: Term = cons_term(l2, Atom("[]"))
     assert(check_term("[[[1]]]", expected), "Should parse deeply nested list")
@@ -505,7 +505,7 @@ let test_parse_deeply_nested_list: fn() -> void = fn() -> void {
 
 let test_parse_mixed_compound_and_list: fn() -> void = fn() -> void {
     // foo([1, 2], bar(X))
-    let list_arg: Term = cons_term(Num(1), cons_term(Num(2), Atom("[]")))
+    let list_arg: Term = cons_term(Num(1_i64), cons_term(Num(2_i64), Atom("[]")))
     let compound_arg: Term = Compound("bar", Cons(Var("X"), Nil))
     let expected: Term = Compound("foo", Cons(list_arg, Cons(compound_arg, Nil)))
     assert(check_term("foo([1, 2], bar(X))", expected), "Should parse mixed compound and list")
@@ -611,5 +611,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_parse_mixed_compound_and_list()
 
     std.io.println("All parser tests passed!")
-    return
 }

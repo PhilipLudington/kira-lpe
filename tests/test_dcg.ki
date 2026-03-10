@@ -34,8 +34,8 @@ let check_clause_head: fn(string, string, i64) -> bool =
     fn(input: string, functor: string, arity: i64) -> bool {
         let result: Result[Clause, ParseError] = parse_clause_string(input)
         match result {
-            Ok(clause) => {
-                match clause.head {
+            Ok(parsed_clause) => {
+                match parsed_clause.head {
                     Compound(f, args) => {
                         if f != functor {
                             return false
@@ -56,8 +56,8 @@ let check_body_count: fn(string, i64) -> bool =
     fn(input: string, expected_count: i64) -> bool {
         let result: Result[Clause, ParseError] = parse_clause_string(input)
         match result {
-            Ok(clause) => {
-                return list_length(clause.body) == expected_count
+            Ok(parsed_clause) => {
+                return list_length(parsed_clause.body) == expected_count
             }
             Err(_) => {
                 return false
@@ -75,10 +75,26 @@ let check_parse_error: fn(string) -> bool =
         }
     }
 
-/// Get the length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+/// Get the length of a term list.
+let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Term] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Get the length of a clause list.
+let list_length_clauses: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
+    var count: i64 = 0
+    var current: List[Clause] = lst
     loop {
         match current {
             Nil => { break }
@@ -213,9 +229,9 @@ let test_dcg_terminal_transformation: fn() -> bool = fn() -> bool {
     let input: string = "s --> [a]."
     let result: Result[Clause, ParseError] = parse_clause_string(input)
     match result {
-        Ok(clause) => {
+        Ok(parsed_clause) => {
             // Body should contain the unification goal
-            match clause.body {
+            match parsed_clause.body {
                 Cons(first_goal, _) => {
                     // First goal should be unification: _S0 = [a | _S1]
                     match first_goal {
@@ -238,9 +254,9 @@ let test_dcg_nonterminal_transformation: fn() -> bool = fn() -> bool {
     let input: string = "s --> foo."
     let result: Result[Clause, ParseError] = parse_clause_string(input)
     match result {
-        Ok(clause) => {
+        Ok(parsed_clause) => {
             // Body should contain foo(_S0, _S1)
-            match clause.body {
+            match parsed_clause.body {
                 Cons(first_goal, _) => {
                     match first_goal {
                         Compound(functor, args) => {
@@ -263,8 +279,8 @@ let test_dcg_nonterminal_args_appended: fn() -> bool = fn() -> bool {
     let input: string = "s --> foo(X)."
     let result: Result[Clause, ParseError] = parse_clause_string(input)
     match result {
-        Ok(clause) => {
-            match clause.body {
+        Ok(parsed_clause) => {
+            match parsed_clause.body {
                 Cons(first_goal, _) => {
                     match first_goal {
                         Compound(functor, args) => {
@@ -291,7 +307,7 @@ let test_dcg_multiple_rules: fn() -> bool = fn() -> bool {
     let result: Result[List[Clause], ParseError] = parse_program_string(input)
     match result {
         Ok(clauses) => {
-            return list_length(clauses) == 3
+            return list_length_clauses(clauses) == 3
         }
         Err(_) => { return false }
     }
@@ -303,7 +319,7 @@ let test_dcg_mixed_program: fn() -> bool = fn() -> bool {
     let result: Result[List[Clause], ParseError] = parse_program_string(input)
     match result {
         Ok(clauses) => {
-            return list_length(clauses) == 3
+            return list_length_clauses(clauses) == 3
         }
         Err(_) => { return false }
     }
@@ -344,79 +360,115 @@ pub effect fn run_dcg_tests() -> IO[i64] {
 
     // Parsing tests
     print("Test 1: Single terminal DCG... ")
-    if test_dcg_single_terminal() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_single_terminal() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 2: Multiple terminals DCG... ")
-    if test_dcg_multiple_terminals() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_multiple_terminals() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 3: Single non-terminal DCG... ")
-    if test_dcg_single_nonterminal() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_single_nonterminal() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 4: Non-terminal with args DCG... ")
-    if test_dcg_nonterminal_with_args() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_nonterminal_with_args() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 5: Sequence DCG... ")
-    if test_dcg_sequence() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_sequence() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 6: Empty terminal DCG... ")
-    if test_dcg_empty_terminal() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_empty_terminal() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 7: Braced goal DCG... ")
-    if test_dcg_braced_goal() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_braced_goal() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 8: Empty braces DCG... ")
-    if test_dcg_empty_braces() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_empty_braces() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 9: Complex grammar rule... ")
-    if test_dcg_complex() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_complex() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 10: Multiple head arguments... ")
-    if test_dcg_multiple_head_args() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_multiple_head_args() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     // Transformation tests
     print("Test 11: Terminal transformation... ")
-    if test_dcg_terminal_transformation() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_terminal_transformation() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 12: Non-terminal transformation... ")
-    if test_dcg_nonterminal_transformation() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_nonterminal_transformation() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 13: Non-terminal args appended... ")
-    if test_dcg_nonterminal_args_appended() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_nonterminal_args_appended() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     // Program parsing tests
     print("Test 14: Multiple DCG rules... ")
-    if test_dcg_multiple_rules() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_multiple_rules() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 15: Mixed program... ")
-    if test_dcg_mixed_program() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_mixed_program() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     // Edge cases
     print("Test 16: Just empty terminal... ")
-    if test_dcg_just_empty() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_just_empty() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 17: Number terminals... ")
-    if test_dcg_number_terminals() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_number_terminals() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     print("Test 18: Variable terminal... ")
-    if test_dcg_variable_terminal() { println("PASS") }
-    else { println("FAIL"); failures = failures + 1 }
+    if test_dcg_variable_terminal() { println("PASS") } else {
+        println("FAIL")
+        failures = failures + 1
+    }
 
     println("")
     if failures == 0 {
@@ -425,7 +477,7 @@ pub effect fn run_dcg_tests() -> IO[i64] {
         println("DCG tests: " + int_to_string(failures) + " failure(s)")
     }
 
-    return failures
+    failures
 }
 
 /// Convert i64 to string.
@@ -434,7 +486,7 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
         return "0"
     }
     var result: string = ""
-    var num: i64 = n
+    shadow var num: i64 = n
     loop {
         if num == 0 { break }
         let digit: i64 = num % 10
@@ -459,11 +511,9 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Print helper (effectful).
 effect fn print(s: string) -> IO[void] {
     std.io.print(s)
-    return
 }
 
 /// Println helper (effectful).
 effect fn println(s: string) -> IO[void] {
     std.io.println(s)
-    return
 }

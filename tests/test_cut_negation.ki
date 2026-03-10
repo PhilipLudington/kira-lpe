@@ -116,9 +116,9 @@ let test_cut_in_conjunction: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: X = 5, !, Y = 10
-    let unify_x: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let unify_x: Term = Compound("=", Cons(Var("X"), Cons(Num(5_i64), Nil)))
     let cut: Term = Atom("!")
-    let unify_y: Term = Compound("=", Cons(Var("Y"), Cons(Num(10), Nil)))
+    let unify_y: Term = Compound("=", Cons(Var("Y"), Cons(Num(10_i64), Nil)))
 
     let query: Goals = Cons(unify_x, Cons(cut, Cons(unify_y, Nil)))
 
@@ -128,8 +128,8 @@ let test_cut_in_conjunction: fn() -> void = fn() -> void {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
             let y_val: Term = apply(subst, Var("Y"))
-            assert(term_equals(x_val, Num(5)), "X should be 5")
-            assert(term_equals(y_val, Num(10)), "Y should be 10")
+            assert(term_equals(x_val, Num(5_i64)), "X should be 5")
+            assert(term_equals(y_val, Num(10_i64)), "Y should be 10")
         }
         _ => { assert(false, "X = 5, !, Y = 10 should succeed") }
     }
@@ -147,7 +147,7 @@ let test_all_solutions_without_cut: fn() -> void = fn() -> void {
 
     // Should have 3 solutions
     let count: i64 = list_length(solutions)
-    assert(count == 3, "all_choice should find 3 solutions without cut")
+    assert(count == 3_i64, "all_choice should find 3 solutions without cut")
     return
 }
 
@@ -162,7 +162,7 @@ let test_cut_prunes_alternatives: fn() -> void = fn() -> void {
 
     // Should have only 1 solution
     let count: i64 = list_length(solutions)
-    assert(count == 1, "first_choice should find only 1 solution with cut")
+    assert(count == 1_i64, "first_choice should find only 1 solution with cut")
 
     // Check that the solution is 'a'
     match solutions {
@@ -354,8 +354,8 @@ let test_disjunction_multiple_solutions: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: (X = 1 ; X = 2)
-    let left: Term = Compound("=", Cons(Var("X"), Cons(Num(1), Nil)))
-    let right: Term = Compound("=", Cons(Var("X"), Cons(Num(2), Nil)))
+    let left: Term = Compound("=", Cons(Var("X"), Cons(Num(1_i64), Nil)))
+    let right: Term = Compound("=", Cons(Var("X"), Cons(Num(2_i64), Nil)))
     let disj: Term = Compound(";", Cons(left, Cons(right, Nil)))
 
     let query: Goals = Cons(disj, Nil)
@@ -363,7 +363,7 @@ let test_disjunction_multiple_solutions: fn() -> void = fn() -> void {
     let solutions: List[Substitution] = prove_all(prog, query)
 
     let count: i64 = list_length(solutions)
-    assert(count == 2, "Disjunction should find 2 solutions")
+    assert(count == 2_i64, "Disjunction should find 2 solutions")
     return
 }
 
@@ -424,9 +424,9 @@ let test_if_then_else_bindings_in_then: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: (Y = 5 -> X = Y ; X = 0)
-    let cond: Term = Compound("=", Cons(Var("Y"), Cons(Num(5), Nil)))
+    let cond: Term = Compound("=", Cons(Var("Y"), Cons(Num(5_i64), Nil)))
     let then_branch: Term = Compound("=", Cons(Var("X"), Cons(Var("Y"), Nil)))
-    let else_branch: Term = Compound("=", Cons(Var("X"), Cons(Num(0), Nil)))
+    let else_branch: Term = Compound("=", Cons(Var("X"), Cons(Num(0_i64), Nil)))
     let if_then: Term = Compound("->", Cons(cond, Cons(then_branch, Nil)))
     let ite: Term = Compound(";", Cons(if_then, Cons(else_branch, Nil)))
 
@@ -437,7 +437,7 @@ let test_if_then_else_bindings_in_then: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(5)), "X should be 5 (bound from Y)")
+            assert(term_equals(x_val, Num(5_i64)), "X should be 5 (bound from Y)")
         }
         _ => { assert(false, "If-then-else with binding condition should succeed") }
     }
@@ -449,14 +449,14 @@ let test_if_then_else_bindings_in_then: fn() -> void = fn() -> void {
 // =============================================================================
 
 /// Get length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
-    var count: i64 = 0
-    var current: List[T] = lst
+let list_length: fn(List[Substitution]) -> i64 = fn(lst: List[Substitution]) -> i64 {
+    var count: i64 = 0_i64
+    var current: List[Substitution] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, t) => {
-                count = count + 1
+                count = count + 1_i64
                 current = t
             }
         }
@@ -524,5 +524,4 @@ pub effect fn run_cut_negation_tests() -> IO[void] {
     std.io.println("  test_if_then_else_bindings_in_then: PASSED")
 
     std.io.println("All cut and negation tests PASSED!")
-    return
 }

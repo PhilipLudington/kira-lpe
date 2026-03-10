@@ -117,25 +117,25 @@ let test_variable_with_digits: fn() -> void = fn() -> void {
 // -----------------------------------------------------------------------------
 
 let test_single_digit: fn() -> void = fn() -> void {
-    let expected: List[Token] = Cons(TokNum(0), Cons(TokEOF, Nil))
+    let expected: List[Token] = Cons(TokNum(0_i64), Cons(TokEOF, Nil))
     assert(check_tokens("0", expected), "Should tokenize zero")
     return
 }
 
 let test_positive_number: fn() -> void = fn() -> void {
-    let expected: List[Token] = Cons(TokNum(42), Cons(TokEOF, Nil))
+    let expected: List[Token] = Cons(TokNum(42_i64), Cons(TokEOF, Nil))
     assert(check_tokens("42", expected), "Should tokenize positive number")
     return
 }
 
 let test_negative_number: fn() -> void = fn() -> void {
-    let expected: List[Token] = Cons(TokNum(-7), Cons(TokEOF, Nil))
+    let expected: List[Token] = Cons(TokNum(-7_i64), Cons(TokEOF, Nil))
     assert(check_tokens("-7", expected), "Should tokenize negative number")
     return
 }
 
 let test_large_number: fn() -> void = fn() -> void {
-    let expected: List[Token] = Cons(TokNum(1234567890), Cons(TokEOF, Nil))
+    let expected: List[Token] = Cons(TokNum(1234567890_i64), Cons(TokEOF, Nil))
     assert(check_tokens("1234567890", expected), "Should tokenize large number")
     return
 }
@@ -423,9 +423,9 @@ let test_compound_term: fn() -> void = fn() -> void {
 
 let test_list_literal: fn() -> void = fn() -> void {
     let expected: List[Token] = Cons(TokLBracket,
-        Cons(TokNum(1), Cons(TokComma,
-        Cons(TokNum(2), Cons(TokComma,
-        Cons(TokNum(3), Cons(TokRBracket,
+        Cons(TokNum(1_i64), Cons(TokComma,
+        Cons(TokNum(2_i64), Cons(TokComma,
+        Cons(TokNum(3_i64), Cons(TokRBracket,
         Cons(TokEOF, Nil))))))))
     assert(check_tokens("[1, 2, 3]", expected), "Should tokenize list literal")
     return
@@ -455,9 +455,9 @@ let test_clause: fn() -> void = fn() -> void {
 let test_arithmetic_expression: fn() -> void = fn() -> void {
     let expected: List[Token] = Cons(TokVar("X"),
         Cons(TokOp("+"),
-        Cons(TokNum(1),
+        Cons(TokNum(1_i64),
         Cons(TokOp("*"),
-        Cons(TokNum(2),
+        Cons(TokNum(2_i64),
         Cons(TokEOF, Nil))))))
     assert(check_tokens("X + 1 * 2", expected), "Should tokenize arithmetic expression")
     return
@@ -466,7 +466,7 @@ let test_arithmetic_expression: fn() -> void = fn() -> void {
 let test_comparison: fn() -> void = fn() -> void {
     let expected: List[Token] = Cons(TokVar("X"),
         Cons(TokOp(">"),
-        Cons(TokNum(0),
+        Cons(TokNum(0_i64),
         Cons(TokEOF, Nil))))
     assert(check_tokens("X > 0", expected), "Should tokenize comparison")
     return
@@ -612,5 +612,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_only_comment()
 
     std.io.println("All lexer tests passed!")
-    return
 }

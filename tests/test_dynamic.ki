@@ -18,14 +18,14 @@ import logic.builtins.dynamic
 
 let assert_true: fn(bool, string) -> void = fn(condition: bool, message: string) -> void {
     if not condition {
-        panic("Assertion failed: " + message)
+        std.panic("Assertion failed: " + message)
     }
     return
 }
 
 let assert_false: fn(bool, string) -> void = fn(condition: bool, message: string) -> void {
     if condition {
-        panic("Assertion failed: " + message)
+        std.panic("Assertion failed: " + message)
     }
     return
 }
@@ -35,18 +35,20 @@ let assert_success: fn(QueryResult, string) -> void =
         match result {
             Success(_) => { return }
             SuccessWithProgram(_, _) => { return }
-            Failure => { panic("Expected success but got failure: " + message) }
-            Error(e) => { panic("Expected success but got error: " + e + " - " + message) }
+            Failure => { std.panic("Expected success but got failure: " + message) }
+            Error(e) => { std.panic("Expected success but got error: " + e + " - " + message) }
+            IORequest(_) => { std.panic("Expected success but got IORequest: " + message) }
         }
     }
 
 let assert_failure: fn(QueryResult, string) -> void =
     fn(result: QueryResult, message: string) -> void {
         match result {
-            Success(_) => { panic("Expected failure but got success: " + message) }
-            SuccessWithProgram(_, _) => { panic("Expected failure but got success: " + message) }
+            Success(_) => { std.panic("Expected failure but got success: " + message) }
+            SuccessWithProgram(_, _) => { std.panic("Expected failure but got success: " + message) }
             Failure => { return }
-            Error(e) => { panic("Expected failure but got error: " + e + " - " + message) }
+            Error(e) => { std.panic("Expected failure but got error: " + e + " - " + message) }
+            IORequest(_) => { std.panic("Expected failure but got IORequest: " + message) }
         }
     }
 
@@ -137,13 +139,13 @@ let test_asserta_adds_at_beginning: fn() -> void = fn() -> void {
                         Cons(Atom(name), _) => {
                             assert_true(name == "first", "First clause should be foo(first)")
                         }
-                        _ => { panic("Expected atom argument") }
+                        _ => { std.panic("Expected atom argument") }
                     }
                 }
-                _ => { panic("Expected compound head") }
+                _ => { std.panic("Expected compound head") }
             }
         }
-        Nil => { panic("Program should not be empty") }
+        Nil => { std.panic("Program should not be empty") }
     }
 
     return
@@ -250,10 +252,10 @@ let test_retract_with_variable: fn() -> void = fn() -> void {
                 Atom(name) => {
                     assert_true(name == "a" or name == "b", "X should be bound to a or b")
                 }
-                _ => { panic("X should be bound to an atom") }
+                _ => { std.panic("X should be bound to an atom") }
             }
         }
-        _ => { panic("Expected SuccessWithProgram") }
+        _ => { std.panic("Expected SuccessWithProgram") }
     }
 
     return
@@ -273,7 +275,7 @@ let test_assert_variable_head_error: fn() -> void = fn() -> void {
 
     match result {
         Error(_) => { return }  // Expected
-        _ => { panic("assert(X) should produce an error") }
+        _ => { std.panic("assert(X) should produce an error") }
     }
 }
 
@@ -282,12 +284,12 @@ let test_assert_number_head_error: fn() -> void = fn() -> void {
     let prog: Program = empty_program()
 
     // assert(42) should fail with error
-    let assert_goal: Term = Compound("assert", Cons(Num(42), Nil))
+    let assert_goal: Term = Compound("assert", Cons(Num(42_i64), Nil))
     let result: QueryResult = prove(prog, Cons(assert_goal, Nil))
 
     match result {
         Error(_) => { return }  // Expected
-        _ => { panic("assert(42) should produce an error") }
+        _ => { std.panic("assert(42) should produce an error") }
     }
 }
 
@@ -377,5 +379,4 @@ pub effect fn run_all_tests() -> IO[void] {
     std.io.println("OK")
 
     std.io.println("All dynamic predicate tests passed!")
-    return
 }

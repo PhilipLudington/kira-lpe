@@ -113,7 +113,7 @@ let test_var_number_fails: fn() -> void = fn() -> void {
 
     // Query: var(42)
     let query: Goals = Cons(
-        Compound("var", Cons(Num(42), Nil)),
+        Compound("var", Cons(Num(42_i64), Nil)),
         Nil
     )
 
@@ -153,7 +153,7 @@ let test_nonvar_number: fn() -> void = fn() -> void {
 
     // Query: nonvar(42)
     let query: Goals = Cons(
-        Compound("nonvar", Cons(Num(42), Nil)),
+        Compound("nonvar", Cons(Num(42_i64), Nil)),
         Nil
     )
 
@@ -264,7 +264,7 @@ let test_atom_number_fails: fn() -> void = fn() -> void {
 
     // Query: atom(42)
     let query: Goals = Cons(
-        Compound("atom", Cons(Num(42), Nil)),
+        Compound("atom", Cons(Num(42_i64), Nil)),
         Nil
     )
 
@@ -322,7 +322,7 @@ let test_number_number: fn() -> void = fn() -> void {
 
     // Query: number(42)
     let query: Goals = Cons(
-        Compound("number", Cons(Num(42), Nil)),
+        Compound("number", Cons(Num(42_i64), Nil)),
         Nil
     )
 
@@ -340,7 +340,7 @@ let test_number_negative: fn() -> void = fn() -> void {
 
     // Query: number(-7)
     let query: Goals = Cons(
-        Compound("number", Cons(Num(-7), Nil)),
+        Compound("number", Cons(Num(-7_i64), Nil)),
         Nil
     )
 
@@ -418,7 +418,7 @@ let test_compound_list: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: compound([1, 2, 3])
-    let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let list123: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
     let query: Goals = Cons(
         Compound("compound", Cons(list123, Nil)),
         Nil
@@ -456,7 +456,7 @@ let test_compound_number_fails: fn() -> void = fn() -> void {
 
     // Query: compound(42)
     let query: Goals = Cons(
-        Compound("compound", Cons(Num(42), Nil)),
+        Compound("compound", Cons(Num(42_i64), Nil)),
         Nil
     )
 
@@ -513,7 +513,7 @@ let test_is_list_proper: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: is_list([1, 2, 3])
-    let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let list123: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
     let query: Goals = Cons(
         Compound("is_list", Cons(list123, Nil)),
         Nil
@@ -550,7 +550,7 @@ let test_is_list_improper_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: is_list([1 | foo]) - improper list
-    let improper: Term = Compound(list_cons, Cons(Num(1), Cons(Atom("foo"), Nil)))
+    let improper: Term = Compound(list_cons, Cons(Num(1_i64), Cons(Atom("foo"), Nil)))
     let query: Goals = Cons(
         Compound("is_list", Cons(improper, Nil)),
         Nil
@@ -588,7 +588,7 @@ let test_functor_decompose_compound: fn() -> void = fn() -> void {
             let name: Term = apply(subst, Var("Name"))
             let arity: Term = apply(subst, Var("Arity"))
             assert(term_equals(name, Atom("foo")), "Name should be foo")
-            assert(term_equals(arity, Num(2)), "Arity should be 2")
+            assert(term_equals(arity, Num(2_i64)), "Arity should be 2")
         }
         _ => { assert(false, "functor(foo(a,b), Name, Arity) should succeed") }
     }
@@ -614,7 +614,7 @@ let test_functor_decompose_atom: fn() -> void = fn() -> void {
             let name: Term = apply(subst, Var("Name"))
             let arity: Term = apply(subst, Var("Arity"))
             assert(term_equals(name, Atom("hello")), "Name should be hello")
-            assert(term_equals(arity, Num(0)), "Arity should be 0")
+            assert(term_equals(arity, Num(0_i64)), "Arity should be 0")
         }
         _ => { assert(false, "functor(hello, Name, Arity) should succeed") }
     }
@@ -627,7 +627,7 @@ let test_functor_decompose_number: fn() -> void = fn() -> void {
     // Query: functor(42, Name, Arity)
     let query: Goals = Cons(
         Compound("functor", Cons(
-            Num(42),
+            Num(42_i64),
             Cons(Var("Name"), Cons(Var("Arity"), Nil))
         )),
         Nil
@@ -639,8 +639,8 @@ let test_functor_decompose_number: fn() -> void = fn() -> void {
         Success(subst) => {
             let name: Term = apply(subst, Var("Name"))
             let arity: Term = apply(subst, Var("Arity"))
-            assert(term_equals(name, Num(42)), "Name should be 42")
-            assert(term_equals(arity, Num(0)), "Arity should be 0")
+            assert(term_equals(name, Num(42_i64)), "Name should be 42")
+            assert(term_equals(arity, Num(0_i64)), "Arity should be 0")
         }
         _ => { assert(false, "functor(42, Name, Arity) should succeed") }
     }
@@ -654,7 +654,7 @@ let test_functor_construct_atom: fn() -> void = fn() -> void {
     let query: Goals = Cons(
         Compound("functor", Cons(
             Var("T"),
-            Cons(Atom("hello"), Cons(Num(0), Nil))
+            Cons(Atom("hello"), Cons(Num(0_i64), Nil))
         )),
         Nil
     )
@@ -678,7 +678,7 @@ let test_functor_construct_compound: fn() -> void = fn() -> void {
     let query: Goals = Cons(
         Compound("functor", Cons(
             Var("T"),
-            Cons(Atom("foo"), Cons(Num(2), Nil))
+            Cons(Atom("foo"), Cons(Num(2_i64), Nil))
         )),
         Nil
     )
@@ -712,7 +712,7 @@ let test_arg_first: fn() -> void = fn() -> void {
     // Query: arg(1, foo(a, b, c), X)
     let query: Goals = Cons(
         Compound("arg", Cons(
-            Num(1),
+            Num(1_i64),
             Cons(
                 Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
                 Cons(Var("X"), Nil)
@@ -739,7 +739,7 @@ let test_arg_second: fn() -> void = fn() -> void {
     // Query: arg(2, foo(a, b, c), X)
     let query: Goals = Cons(
         Compound("arg", Cons(
-            Num(2),
+            Num(2_i64),
             Cons(
                 Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
                 Cons(Var("X"), Nil)
@@ -766,7 +766,7 @@ let test_arg_third: fn() -> void = fn() -> void {
     // Query: arg(3, foo(a, b, c), X)
     let query: Goals = Cons(
         Compound("arg", Cons(
-            Num(3),
+            Num(3_i64),
             Cons(
                 Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
                 Cons(Var("X"), Nil)
@@ -793,7 +793,7 @@ let test_arg_zero_fails: fn() -> void = fn() -> void {
     // Query: arg(0, foo(a), X)
     let query: Goals = Cons(
         Compound("arg", Cons(
-            Num(0),
+            Num(0_i64),
             Cons(
                 Compound("foo", Cons(Atom("a"), Nil)),
                 Cons(Var("X"), Nil)
@@ -817,7 +817,7 @@ let test_arg_out_of_range_fails: fn() -> void = fn() -> void {
     // Query: arg(4, foo(a, b, c), X)
     let query: Goals = Cons(
         Compound("arg", Cons(
-            Num(4),
+            Num(4_i64),
             Cons(
                 Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Cons(Atom("c"), Nil)))),
                 Cons(Var("X"), Nil)
@@ -893,7 +893,7 @@ let test_univ_construct_compound: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: T =.. [foo, 1, 2]
-    let list_term: Term = list_to_term(Cons(Atom("foo"), Cons(Num(1), Cons(Num(2), Nil))))
+    let list_term: Term = list_to_term(Cons(Atom("foo"), Cons(Num(1_i64), Cons(Num(2_i64), Nil))))
     let query: Goals = Cons(
         Compound("=..", Cons(
             Var("T"),
@@ -907,7 +907,7 @@ let test_univ_construct_compound: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let t: Term = apply(subst, Var("T"))
-            let expected: Term = Compound("foo", Cons(Num(1), Cons(Num(2), Nil)))
+            let expected: Term = Compound("foo", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
             assert(term_equals(t, expected), "T should be foo(1, 2)")
         }
         _ => { assert(false, "T =.. [foo, 1, 2] should succeed") }
@@ -950,7 +950,7 @@ let test_copy_term_ground: fn() -> void = fn() -> void {
     // Query: copy_term(foo(1, 2), X)
     let query: Goals = Cons(
         Compound("copy_term", Cons(
-            Compound("foo", Cons(Num(1), Cons(Num(2), Nil))),
+            Compound("foo", Cons(Num(1_i64), Cons(Num(2_i64), Nil))),
             Cons(Var("X"), Nil)
         )),
         Nil
@@ -961,7 +961,7 @@ let test_copy_term_ground: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x: Term = apply(subst, Var("X"))
-            let expected: Term = Compound("foo", Cons(Num(1), Cons(Num(2), Nil)))
+            let expected: Term = Compound("foo", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
             assert(term_equals(x, expected), "X should be foo(1, 2)")
         }
         _ => { assert(false, "copy_term(foo(1, 2), X) should succeed") }
@@ -1180,7 +1180,7 @@ let test_functor_and_arg: fn() -> void = fn() -> void {
         Cons(Var("Name"), Cons(Var("Arity"), Nil))
     ))
     let g2: Term = Compound("arg", Cons(
-        Num(1),
+        Num(1_i64),
         Cons(
             Compound("foo", Cons(Atom("a"), Cons(Atom("b"), Nil))),
             Cons(Var("First"), Nil)
@@ -1196,7 +1196,7 @@ let test_functor_and_arg: fn() -> void = fn() -> void {
             let arity: Term = apply(subst, Var("Arity"))
             let first: Term = apply(subst, Var("First"))
             assert(term_equals(name, Atom("foo")), "Name should be foo")
-            assert(term_equals(arity, Num(2)), "Arity should be 2")
+            assert(term_equals(arity, Num(2_i64)), "Arity should be 2")
             assert(term_equals(first, Atom("a")), "First should be a")
         }
         _ => { assert(false, "Combined functor and arg query should succeed") }
@@ -1209,9 +1209,9 @@ let test_functor_and_arg: fn() -> void = fn() -> void {
 // =============================================================================
 
 /// Get the length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }

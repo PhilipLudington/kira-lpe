@@ -78,7 +78,7 @@ let test_msort_single: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: msort([1], X)
-    let list: Term = int_list(Cons(1, Nil))
+    let list: Term = int_list(Cons(1_i64, Nil))
     let query: Goals = Cons(
         Compound("msort", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -100,7 +100,7 @@ let test_msort_already_sorted: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: msort([1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("msort", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -122,7 +122,7 @@ let test_msort_reverse_order: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: msort([3, 2, 1], X)
-    let list: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+    let list: Term = int_list(Cons(3_i64, Cons(2_i64, Cons(1_i64, Nil))))
     let query: Goals = Cons(
         Compound("msort", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -133,7 +133,7 @@ let test_msort_reverse_order: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+            let expected: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
             assert(term_equals(x_val, expected), "msort([3,2,1], X) should give X = [1,2,3]")
         }
         _ => { assert(false, "msort([3,2,1], X) should succeed") }
@@ -145,7 +145,7 @@ let test_msort_with_duplicates: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: msort([3, 1, 2, 1, 3], X)
-    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Cons(3, Nil))))))
+    let list: Term = int_list(Cons(3_i64, Cons(1_i64, Cons(2_i64, Cons(1_i64, Cons(3_i64, Nil))))))
     let query: Goals = Cons(
         Compound("msort", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -157,7 +157,7 @@ let test_msort_with_duplicates: fn() -> void = fn() -> void {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
             // msort keeps duplicates
-            let expected: Term = int_list(Cons(1, Cons(1, Cons(2, Cons(3, Cons(3, Nil))))))
+            let expected: Term = int_list(Cons(1_i64, Cons(1_i64, Cons(2_i64, Cons(3_i64, Cons(3_i64, Nil))))))
             assert(term_equals(x_val, expected), "msort([3,1,2,1,3], X) should give X = [1,1,2,3,3]")
         }
         _ => { assert(false, "msort([3,1,2,1,3], X) should succeed") }
@@ -218,7 +218,7 @@ let test_sort_removes_duplicates: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: sort([3, 1, 2, 1, 3], X)
-    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Cons(3, Nil))))))
+    let list: Term = int_list(Cons(3_i64, Cons(1_i64, Cons(2_i64, Cons(1_i64, Cons(3_i64, Nil))))))
     let query: Goals = Cons(
         Compound("sort", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -230,7 +230,7 @@ let test_sort_removes_duplicates: fn() -> void = fn() -> void {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
             // sort removes duplicates
-            let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+            let expected: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
             assert(term_equals(x_val, expected), "sort([3,1,2,1,3], X) should give X = [1,2,3]")
         }
         _ => { assert(false, "sort([3,1,2,1,3], X) should succeed") }
@@ -242,7 +242,7 @@ let test_sort_all_same: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: sort([1, 1, 1], X)
-    let list: Term = int_list(Cons(1, Cons(1, Cons(1, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(1_i64, Cons(1_i64, Nil))))
     let query: Goals = Cons(
         Compound("sort", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -253,7 +253,7 @@ let test_sort_all_same: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(1, Nil))
+            let expected: Term = int_list(Cons(1_i64, Nil))
             assert(term_equals(x_val, expected), "sort([1,1,1], X) should give X = [1]")
         }
         _ => { assert(false, "sort([1,1,1], X) should succeed") }
@@ -265,8 +265,8 @@ let test_sort_verify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: sort([2, 1, 3], [1, 2, 3])
-    let list: Term = int_list(Cons(2, Cons(1, Cons(3, Nil))))
-    let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(2_i64, Cons(1_i64, Cons(3_i64, Nil))))
+    let expected: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("sort", Cons(list, Cons(expected, Nil))),
         Nil
@@ -287,11 +287,11 @@ let test_sort_verify: fn() -> void = fn() -> void {
 
 let test_compare_terms_nums: fn() -> void = fn() -> void {
     // 1 < 2
-    assert(compare_terms(Num(1), Num(2)) == -1, "1 should be less than 2")
+    assert(compare_terms(Num(1_i64), Num(2_i64)) == -1, "1 should be less than 2")
     // 2 > 1
-    assert(compare_terms(Num(2), Num(1)) == 1, "2 should be greater than 1")
+    assert(compare_terms(Num(2_i64), Num(1_i64)) == 1, "2 should be greater than 1")
     // 1 == 1
-    assert(compare_terms(Num(1), Num(1)) == 0, "1 should equal 1")
+    assert(compare_terms(Num(1_i64), Num(1_i64)) == 0, "1 should equal 1")
     return
 }
 
@@ -308,9 +308,9 @@ let test_compare_terms_atoms: fn() -> void = fn() -> void {
 let test_compare_terms_order: fn() -> void = fn() -> void {
     // Standard order: Var < Num < Atom < Compound
     // Num < Atom
-    assert(compare_terms(Num(100), Atom("a")) == -1, "Num should be less than Atom")
+    assert(compare_terms(Num(100_i64), Atom("a")) == -1, "Num should be less than Atom")
     // Atom < Compound
-    let compound: Term = Compound("f", Cons(Num(1), Nil))
+    shadow let compound: Term = Compound("f", Cons(Num(1_i64), Nil))
     assert(compare_terms(Atom("z"), compound) == -1, "Atom should be less than Compound")
     return
 }
@@ -323,7 +323,7 @@ let test_sort_then_reverse: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: sort([3, 1, 2], X), reverse(X, Y)
-    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Nil))))
+    let list: Term = int_list(Cons(3_i64, Cons(1_i64, Cons(2_i64, Nil))))
     let g1: Term = Compound("sort", Cons(list, Cons(Var("X"), Nil)))
     let g2: Term = Compound("reverse", Cons(Var("X"), Cons(Var("Y"), Nil)))
     let query: Goals = Cons(g1, Cons(g2, Nil))
@@ -334,8 +334,8 @@ let test_sort_then_reverse: fn() -> void = fn() -> void {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
             let y_val: Term = apply(subst, Var("Y"))
-            let expected_x: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
-            let expected_y: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+            let expected_x: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
+            let expected_y: Term = int_list(Cons(3_i64, Cons(2_i64, Cons(1_i64, Nil))))
             assert(term_equals(x_val, expected_x), "X should be [1,2,3]")
             assert(term_equals(y_val, expected_y), "Y should be [3,2,1]")
         }
@@ -348,7 +348,7 @@ let test_msort_then_length: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: msort([3, 1, 2, 1], X), length(X, N)
-    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Nil)))))
+    let list: Term = int_list(Cons(3_i64, Cons(1_i64, Cons(2_i64, Cons(1_i64, Nil)))))
     let g1: Term = Compound("msort", Cons(list, Cons(Var("X"), Nil)))
     let g2: Term = Compound("length", Cons(Var("X"), Cons(Var("N"), Nil)))
     let query: Goals = Cons(g1, Cons(g2, Nil))
@@ -360,7 +360,7 @@ let test_msort_then_length: fn() -> void = fn() -> void {
             let x_val: Term = apply(subst, Var("X"))
             let n_val: Term = apply(subst, Var("N"))
             // msort keeps duplicates, so length should be 4
-            assert(term_equals(n_val, Num(4)), "N should be 4 (msort keeps duplicates)")
+            assert(term_equals(n_val, Num(4_i64)), "N should be 4 (msort keeps duplicates)")
         }
         _ => { assert(false, "msort + length query should succeed") }
     }
@@ -371,7 +371,7 @@ let test_sort_then_length: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: sort([3, 1, 2, 1], X), length(X, N)
-    let list: Term = int_list(Cons(3, Cons(1, Cons(2, Cons(1, Nil)))))
+    let list: Term = int_list(Cons(3_i64, Cons(1_i64, Cons(2_i64, Cons(1_i64, Nil)))))
     let g1: Term = Compound("sort", Cons(list, Cons(Var("X"), Nil)))
     let g2: Term = Compound("length", Cons(Var("X"), Cons(Var("N"), Nil)))
     let query: Goals = Cons(g1, Cons(g2, Nil))
@@ -383,7 +383,7 @@ let test_sort_then_length: fn() -> void = fn() -> void {
             let x_val: Term = apply(subst, Var("X"))
             let n_val: Term = apply(subst, Var("N"))
             // sort removes duplicates, so length should be 3
-            assert(term_equals(n_val, Num(3)), "N should be 3 (sort removes duplicates)")
+            assert(term_equals(n_val, Num(3_i64)), "N should be 3 (sort removes duplicates)")
         }
         _ => { assert(false, "sort + length query should succeed") }
     }

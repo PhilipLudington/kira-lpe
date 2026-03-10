@@ -250,9 +250,9 @@ let test_backtracking_preserves_order: fn() -> void = fn() -> void {
 // Helper Functions
 // -----------------------------------------------------------------------------
 
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+let list_length: fn(List[Substitution]) -> i64 = fn(lst: List[Substitution]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Substitution] = lst
     loop {
         match current {
             Nil => { break }
@@ -299,5 +299,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_backtracking_preserves_order()
 
     std.io.println("All REPL tests passed!")
-    return
 }

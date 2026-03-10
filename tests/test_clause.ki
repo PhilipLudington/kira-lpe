@@ -48,7 +48,7 @@ let test_make_rule: fn() -> void = fn() -> void {
 
 let test_make_clause: fn() -> void = fn() -> void {
     let head: Term = Atom("fact")
-    let clause: Clause = make_clause(head, Nil)
+    shadow let clause: Clause = make_clause(head, Nil)
 
     assert(term_equals(clause.head, head), "Clause head should match")
     match clause.body {
@@ -113,7 +113,7 @@ let test_clause_predicate_compound: fn() -> void = fn() -> void {
 
 let test_clause_predicate_var_head: fn() -> void = fn() -> void {
     // This is unusual but we should handle it
-    let clause: Clause = make_fact(Var("X"))
+    shadow let clause: Clause = make_fact(Var("X"))
     match clause_predicate(clause) {
         None => { return }
         Some(_) => { assert(false, "Variable head should have no predicate") }
@@ -218,12 +218,12 @@ let test_rename_variables_preserves_atoms: fn() -> void = fn() -> void {
 
 let test_rename_variables_preserves_numbers: fn() -> void = fn() -> void {
     // add(X, 5, Y)
-    let head: Term = Compound("add", Cons(Var("X"), Cons(Num(5), Cons(Var("Y"), Nil))))
+    let head: Term = Compound("add", Cons(Var("X"), Cons(Num(5_i64), Cons(Var("Y"), Nil))))
     let fact: Clause = make_fact(head)
 
     let (renamed, _): (Clause, i64) = rename_variables(fact, 2)
 
-    let expected: Term = Compound("add", Cons(Var("X_2"), Cons(Num(5), Cons(Var("Y_2"), Nil))))
+    let expected: Term = Compound("add", Cons(Var("X_2"), Cons(Num(5_i64), Cons(Var("Y_2"), Nil))))
     assert(term_equals(renamed.head, expected), "Numbers should not be renamed")
     return
 }
@@ -283,7 +283,7 @@ let test_empty_program: fn() -> void = fn() -> void {
 
 let test_add_clause: fn() -> void = fn() -> void {
     let prog: Program = empty_program()
-    let clause: Clause = make_fact(Atom("hello"))
+    shadow let clause: Clause = make_fact(Atom("hello"))
     let prog2: Program = add_clause(prog, clause)
 
     assert(not is_empty_program(prog2), "Program should not be empty after adding")
@@ -562,13 +562,13 @@ let test_index_filters_by_first_arg_atom: fn() -> void = fn() -> void {
 let test_index_filters_by_first_arg_number: fn() -> void = fn() -> void {
     // Program with facts that have numbers as first argument
     let prog: Program = empty_program()
-    let c1: Clause = make_fact(Compound("fact", Cons(Num(1), Cons(Atom("a"), Nil))))
-    let c2: Clause = make_fact(Compound("fact", Cons(Num(2), Cons(Atom("b"), Nil))))
-    let c3: Clause = make_fact(Compound("fact", Cons(Num(1), Cons(Atom("c"), Nil))))
+    let c1: Clause = make_fact(Compound("fact", Cons(Num(1_i64), Cons(Atom("a"), Nil))))
+    let c2: Clause = make_fact(Compound("fact", Cons(Num(2_i64), Cons(Atom("b"), Nil))))
+    let c3: Clause = make_fact(Compound("fact", Cons(Num(1_i64), Cons(Atom("c"), Nil))))
     let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
 
     // Query for fact(1, X)
-    let goal: Term = Compound("fact", Cons(Num(1), Cons(Var("X"), Nil)))
+    let goal: Term = Compound("fact", Cons(Num(1_i64), Cons(Var("X"), Nil)))
     let matches: List[Clause] = matching_clauses(prog2, goal)
 
     assert(clause_list_length(matches) == 2, "Should find 2 clauses with 1 as first arg")
@@ -745,5 +745,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_index_no_match()
 
     std.io.println("All clause and program tests passed!")
-    return
 }

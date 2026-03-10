@@ -547,12 +547,12 @@ let test_is_error: fn() -> void = fn() -> void {
 }
 
 let test_get_substitution: fn() -> void = fn() -> void {
-    let subst: Substitution = bind(empty_subst(), "X", Num(1))
+    let subst: Substitution = bind(empty_subst(), "X", Num(1_i64))
 
     match get_substitution(Success(subst)) {
         Some(s) => {
             match lookup(s, "X") {
-                Some(v) => { assert(term_equals(v, Num(1)), "Should get X = 1") }
+                Some(v) => { assert(term_equals(v, Num(1_i64)), "Should get X = 1") }
                 None => { assert(false, "X should be bound") }
             }
         }
@@ -622,7 +622,7 @@ let test_prove_same_variable_twice: fn() -> void = fn() -> void {
 
     // Query: same(1, 1) should succeed
     let query1: Goals = Cons(
-        Compound("same", Cons(Num(1), Cons(Num(1), Nil))),
+        Compound("same", Cons(Num(1_i64), Cons(Num(1_i64), Nil))),
         Nil
     )
     match prove(prog, query1) {
@@ -632,7 +632,7 @@ let test_prove_same_variable_twice: fn() -> void = fn() -> void {
 
     // Query: same(1, 2) should fail
     let query2: Goals = Cons(
-        Compound("same", Cons(Num(1), Cons(Num(2), Nil))),
+        Compound("same", Cons(Num(1_i64), Cons(Num(2_i64), Nil))),
         Nil
     )
     match prove(prog, query2) {
@@ -683,9 +683,9 @@ let test_prove_deeply_nested: fn() -> void = fn() -> void {
 // Helper Functions
 // -----------------------------------------------------------------------------
 
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+let list_length: fn(List[Substitution]) -> i64 = fn(lst: List[Substitution]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Substitution] = lst
     loop {
         match current {
             Nil => { break }
@@ -760,5 +760,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_prove_deeply_nested()
 
     std.io.println("All resolution tests passed!")
-    return
 }

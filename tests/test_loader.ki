@@ -16,13 +16,29 @@ import logic.loader
 
 /// Count clauses in a program.
 let count_clauses: fn(Program) -> i64 = fn(prog: Program) -> i64 {
-    return list_length(prog.clauses)
+    return clause_list_length(prog.clauses)
 }
 
-/// Get length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+/// Get length of a List[Clause].
+let clause_list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Clause] = lst
+    loop {
+        match current {
+            Nil => { break }
+            Cons(_, t) => {
+                count = count + 1
+                current = t
+            }
+        }
+    }
+    return count
+}
+
+/// Get length of a List[Term].
+let term_list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
+    var count: i64 = 0
+    var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }
@@ -62,10 +78,10 @@ let clause_predicate_info: fn(Clause) -> Option[(string, i64)] =
     fn(clause: Clause) -> Option[(string, i64)] {
         match clause.head {
             Atom(name) => {
-                return Some((name, 0))
+                return Some((name, 0_i64))
             }
             Compound(name, args) => {
-                return Some((name, list_length(args)))
+                return Some((name, term_list_length(args)))
             }
             _ => {
                 return None
@@ -86,7 +102,7 @@ let test_load_error_file_not_found: fn() -> void = fn() -> void {
 }
 
 let test_load_error_io_error: fn() -> void = fn() -> void {
-    let err: LoadError = IoError { path: "/some/file.pl", message: "permission denied" }
+    let err: LoadError = IoReadError { path: "/some/file.pl", message: "permission denied" }
     let msg: string = load_error_to_string(err)
     assert(contains_substring(msg, "/some/file.pl"), "Should mention path")
     assert(contains_substring(msg, "permission denied"), "Should mention error message")
@@ -284,7 +300,7 @@ let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
 }
 
 let char_at: fn(string, i64) -> char = fn(s: string, pos: i64) -> char {
-    return std.string.char_at(s, pos)
+    return std.string.char_at(s, pos) ?? '\0'
 }
 
 // -----------------------------------------------------------------------------
@@ -300,15 +316,12 @@ effect fn test_load_nonexistent_file() -> IO[void] {
     match result {
         Err(FileNotFound(_)) => {
             // Expected
-            return
         }
         Err(_) => {
             std.io.println("FAIL: Expected FileNotFound error")
-            return
         }
         Ok(_) => {
             std.io.println("FAIL: Expected error, got success")
-            return
         }
     }
 }
@@ -319,32 +332,24 @@ effect fn test_load_family_file() -> IO[void] {
     match result {
         Ok(prog) => {
             // Should have 5 facts + 1 grandparent rule + 2 ancestor rules = 8 clauses
-            let clause_count: i64 = count_clauses(prog)
+            shadow let clause_count: i64 = count_clauses(prog)
             if clause_count != 8 {
                 std.io.println("FAIL: Expected 8 clauses, got " + int_to_string(clause_count))
-                return
-            }
-            // Should have parent/2 predicate
-            if not has_predicate(prog, "parent", 2) {
+            } else if not has_predicate(prog, "parent", 2) {
+                // Should have parent/2 predicate
                 std.io.println("FAIL: Missing parent/2 predicate")
-                return
-            }
-            // Should have grandparent/2 predicate
-            if not has_predicate(prog, "grandparent", 2) {
+            } else if not has_predicate(prog, "grandparent", 2) {
+                // Should have grandparent/2 predicate
                 std.io.println("FAIL: Missing grandparent/2 predicate")
-                return
-            }
-            // Should have ancestor/2 predicate
-            if not has_predicate(prog, "ancestor", 2) {
+            } else if not has_predicate(prog, "ancestor", 2) {
+                // Should have ancestor/2 predicate
                 std.io.println("FAIL: Missing ancestor/2 predicate")
-                return
+            } else {
+                std.io.println("PASS: load_family_file")
             }
-            std.io.println("PASS: load_family_file")
-            return
         }
         Err(e) => {
             std.io.println("FAIL: " + load_error_to_string(e))
-            return
         }
     }
 }
@@ -361,17 +366,15 @@ effect fn test_consult_merges() -> IO[void] {
     match result {
         Ok(prog) => {
             // Should have 1 (initial) + 8 (family) = 9 clauses
-            let clause_count: i64 = count_clauses(prog)
+            shadow let clause_count: i64 = count_clauses(prog)
             if clause_count != 9 {
                 std.io.println("FAIL: Expected 9 clauses, got " + int_to_string(clause_count))
-                return
+            } else {
+                std.io.println("PASS: consult_merges")
             }
-            std.io.println("PASS: consult_merges")
-            return
         }
         Err(e) => {
             std.io.println("FAIL: " + load_error_to_string(e))
-            return
         }
     }
 }
@@ -382,7 +385,7 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
         return "0"
     }
     var result: string = ""
-    var num: i64 = n
+    shadow var num: i64 = n
     var is_negative: bool = false
     if num < 0 {
         is_negative = true
@@ -448,7 +451,6 @@ pub effect fn run_effect_tests() -> IO[void] {
     test_load_nonexistent_file()
     test_load_family_file()
     test_consult_merges()
-    return
 }
 
 /// Main entry point for running all tests.
@@ -466,5 +468,4 @@ pub effect fn main() -> IO[void] {
     std.io.println("")
 
     std.io.println("All loader tests completed.")
-    return
 }

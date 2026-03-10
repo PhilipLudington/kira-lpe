@@ -39,22 +39,22 @@ let test_atom_not_equals_different_name: fn() -> void = fn() -> void {
 }
 
 let test_num_equals_same_value: fn() -> void = fn() -> void {
-    let n1: Term = Num(42)
-    let n2: Term = Num(42)
+    let n1: Term = Num(42_i64)
+    let n2: Term = Num(42_i64)
     assert(term_equals(n1, n2), "Numbers with same value should be equal")
     return
 }
 
 let test_num_not_equals_different_value: fn() -> void = fn() -> void {
-    let n1: Term = Num(42)
-    let n2: Term = Num(7)
+    let n1: Term = Num(42_i64)
+    let n2: Term = Num(7_i64)
     assert(not term_equals(n1, n2), "Numbers with different values should not be equal")
     return
 }
 
 let test_compound_equals_same_structure: fn() -> void = fn() -> void {
-    let c1: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
-    let c2: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    let c1: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1_i64), Nil)))
+    let c2: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1_i64), Nil)))
     assert(term_equals(c1, c2), "Compounds with same structure should be equal")
     return
 }
@@ -83,7 +83,7 @@ let test_compound_not_equals_different_args: fn() -> void = fn() -> void {
 let test_different_types_not_equal: fn() -> void = fn() -> void {
     let v: Term = Var("X")
     let a: Term = Atom("X")
-    let n: Term = Num(42)
+    let n: Term = Num(42_i64)
     let c: Term = Compound("X", Nil)
 
     assert(not term_equals(v, a), "Var should not equal Atom")
@@ -110,25 +110,25 @@ let test_atom_to_string: fn() -> void = fn() -> void {
 }
 
 let test_num_to_string_positive: fn() -> void = fn() -> void {
-    let n: Term = Num(42)
+    let n: Term = Num(42_i64)
     assert(term_to_string(n) == "42", "Positive number string conversion")
     return
 }
 
 let test_num_to_string_negative: fn() -> void = fn() -> void {
-    let n: Term = Num(-7)
+    let n: Term = Num(-7_i64)
     assert(term_to_string(n) == "-7", "Negative number string conversion")
     return
 }
 
 let test_num_to_string_zero: fn() -> void = fn() -> void {
-    let n: Term = Num(0)
+    let n: Term = Num(0_i64)
     assert(term_to_string(n) == "0", "Zero string conversion")
     return
 }
 
 let test_compound_to_string: fn() -> void = fn() -> void {
-    let c: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    let c: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1_i64), Nil)))
     assert(term_to_string(c) == "foo(a, 1)", "Compound term string conversion")
     return
 }
@@ -148,21 +148,21 @@ let test_empty_list_to_string: fn() -> void = fn() -> void {
 
 let test_simple_list_to_string: fn() -> void = fn() -> void {
     // [1, 2, 3]
-    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let list: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
     assert(term_to_string(list) == "[1, 2, 3]", "Simple list string conversion")
     return
 }
 
 let test_mixed_list_to_string: fn() -> void = fn() -> void {
     // [a, X, 42]
-    let list: Term = list_to_term(Cons(Atom("a"), Cons(Var("X"), Cons(Num(42), Nil))))
+    let list: Term = list_to_term(Cons(Atom("a"), Cons(Var("X"), Cons(Num(42_i64), Nil))))
     assert(term_to_string(list) == "[a, X, 42]", "Mixed list string conversion")
     return
 }
 
 let test_improper_list_to_string: fn() -> void = fn() -> void {
     // [1, 2 | X]
-    let list: Term = cons(Num(1), cons(Num(2), Var("X")))
+    let list: Term = cons(Num(1_i64), cons(Num(2_i64), Var("X")))
     assert(term_to_string(list) == "[1, 2 | X]", "Improper list string conversion")
     return
 }
@@ -178,7 +178,7 @@ let test_is_list_empty: fn() -> void = fn() -> void {
 }
 
 let test_is_list_simple: fn() -> void = fn() -> void {
-    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
+    let list: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
     assert(is_list(list), "Simple list should be a list")
     return
 }
@@ -196,7 +196,7 @@ let test_is_list_variable: fn() -> void = fn() -> void {
 }
 
 let test_is_list_non_list_compound: fn() -> void = fn() -> void {
-    let c: Term = Compound("foo", Cons(Num(1), Nil))
+    let c: Term = Compound("foo", Cons(Num(1_i64), Nil))
     assert(not is_list(c), "Non-list compound should not be a list")
     return
 }
@@ -208,7 +208,7 @@ let test_is_empty_list_true: fn() -> void = fn() -> void {
 }
 
 let test_is_empty_list_false: fn() -> void = fn() -> void {
-    let non_empty: Term = list_to_term(Cons(Num(1), Nil))
+    let non_empty: Term = list_to_term(Cons(Num(1_i64), Nil))
     assert(not is_empty_list_atom(non_empty), "[1] should not be empty list")
     return
 }
@@ -220,16 +220,16 @@ let test_list_to_term_empty: fn() -> void = fn() -> void {
 }
 
 let test_list_to_term_single: fn() -> void = fn() -> void {
-    let result: Term = list_to_term(Cons(Num(1), Nil))
-    let expected: Term = cons(Num(1), Atom("[]"))
+    let result: Term = list_to_term(Cons(Num(1_i64), Nil))
+    let expected: Term = cons(Num(1_i64), Atom("[]"))
     assert(term_equals(result, expected), "Single element list conversion")
     return
 }
 
 let test_list_to_term_multiple: fn() -> void = fn() -> void {
-    let result: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let result: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
     // .(1, .(2, .(3, [])))
-    let expected: Term = cons(Num(1), cons(Num(2), cons(Num(3), Atom("[]"))))
+    let expected: Term = cons(Num(1_i64), cons(Num(2_i64), cons(Num(3_i64), Atom("[]"))))
     assert(term_equals(result, expected), "Multiple element list conversion")
     return
 }
@@ -244,11 +244,11 @@ let test_term_to_list_empty: fn() -> void = fn() -> void {
 }
 
 let test_term_to_list_simple: fn() -> void = fn() -> void {
-    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
+    let list: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
     match term_to_list(list) {
         Some(result) => {
             match result {
-                Cons(Num(1), Cons(Num(2), Nil)) => { return }
+                Cons(Num(1_i64), Cons(Num(2_i64), Nil)) => { return }
                 _ => { assert(false, "List elements should match") }
             }
         }
@@ -268,7 +268,7 @@ let test_term_to_list_non_list: fn() -> void = fn() -> void {
 
 let test_term_to_list_improper: fn() -> void = fn() -> void {
     // [1 | X] is not a proper list
-    let improper: Term = cons(Num(1), Var("X"))
+    let improper: Term = cons(Num(1_i64), Var("X"))
     match term_to_list(improper) {
         None => { return }
         Some(_) => { assert(false, "Improper list should return None") }
@@ -277,11 +277,11 @@ let test_term_to_list_improper: fn() -> void = fn() -> void {
 }
 
 let test_list_head_tail: fn() -> void = fn() -> void {
-    let list: Term = cons(Num(1), cons(Num(2), Atom("[]")))
+    let list: Term = cons(Num(1_i64), cons(Num(2_i64), Atom("[]")))
     match list_head_tail(list) {
         Some((head, tail)) => {
-            assert(term_equals(head, Num(1)), "Head should be 1")
-            assert(term_equals(tail, cons(Num(2), Atom("[]"))), "Tail should be [2]")
+            assert(term_equals(head, Num(1_i64)), "Head should be 1")
+            assert(term_equals(tail, cons(Num(2_i64), Atom("[]"))), "Tail should be [2]")
         }
         None => { assert(false, "Should get head and tail") }
     }
@@ -315,7 +315,7 @@ let test_atom_constructor: fn() -> void = fn() -> void {
 
 let test_num_constructor: fn() -> void = fn() -> void {
     let n: Term = num(42)
-    assert(term_equals(n, Num(42)), "num constructor should create Num")
+    assert(term_equals(n, Num(42_i64)), "num constructor should create Num")
     return
 }
 
@@ -332,8 +332,8 @@ let test_empty_list_constructor: fn() -> void = fn() -> void {
 }
 
 let test_cons_constructor: fn() -> void = fn() -> void {
-    let c: Term = cons(Num(1), Atom("[]"))
-    let expected: Term = Compound(".", Cons(Num(1), Cons(Atom("[]"), Nil)))
+    let c: Term = cons(Num(1_i64), Atom("[]"))
+    let expected: Term = Compound(".", Cons(Num(1_i64), Cons(Atom("[]"), Nil)))
     assert(term_equals(c, expected), "cons constructor should create list cons cell")
     return
 }
@@ -345,7 +345,7 @@ let test_cons_constructor: fn() -> void = fn() -> void {
 let test_is_var: fn() -> void = fn() -> void {
     assert(is_var(Var("X")), "Var should be recognized")
     assert(not is_var(Atom("X")), "Atom should not be Var")
-    assert(not is_var(Num(1)), "Num should not be Var")
+    assert(not is_var(Num(1_i64)), "Num should not be Var")
     assert(not is_var(Compound("f", Nil)), "Compound should not be Var")
     return
 }
@@ -353,13 +353,13 @@ let test_is_var: fn() -> void = fn() -> void {
 let test_is_atom: fn() -> void = fn() -> void {
     assert(is_atom(Atom("foo")), "Atom should be recognized")
     assert(not is_atom(Var("X")), "Var should not be Atom")
-    assert(not is_atom(Num(1)), "Num should not be Atom")
+    assert(not is_atom(Num(1_i64)), "Num should not be Atom")
     assert(not is_atom(Compound("f", Nil)), "Compound should not be Atom")
     return
 }
 
 let test_is_num: fn() -> void = fn() -> void {
-    assert(is_num(Num(42)), "Num should be recognized")
+    assert(is_num(Num(42_i64)), "Num should be recognized")
     assert(not is_num(Var("X")), "Var should not be Num")
     assert(not is_num(Atom("42")), "Atom should not be Num")
     assert(not is_num(Compound("f", Nil)), "Compound should not be Num")
@@ -370,7 +370,7 @@ let test_is_compound: fn() -> void = fn() -> void {
     assert(is_compound(Compound("f", Nil)), "Compound should be recognized")
     assert(not is_compound(Var("X")), "Var should not be Compound")
     assert(not is_compound(Atom("f")), "Atom should not be Compound")
-    assert(not is_compound(Num(1)), "Num should not be Compound")
+    assert(not is_compound(Num(1_i64)), "Num should not be Compound")
     return
 }
 
@@ -408,7 +408,7 @@ let test_functor_arity_var: fn() -> void = fn() -> void {
 }
 
 let test_functor_arity_num: fn() -> void = fn() -> void {
-    let n: Term = Num(42)
+    let n: Term = Num(42_i64)
     match functor_arity(n) {
         None => { return }
         Some(_) => { assert(false, "Num should not have functor/arity") }
@@ -486,5 +486,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_functor_arity_num()
 
     std.io.println("All term tests passed!")
-    return
 }

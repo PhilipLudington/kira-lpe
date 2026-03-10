@@ -59,8 +59,8 @@ let test_append_two_lists: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([1, 2], [3, 4], X)
-    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
-    let list2: Term = int_list(Cons(3, Cons(4, Nil)))
+    let list1: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
+    let list2: Term = int_list(Cons(3_i64, Cons(4_i64, Nil)))
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
         Nil
@@ -71,7 +71,7 @@ let test_append_two_lists: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Cons(4, Nil)))))
+            let expected: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Cons(4_i64, Nil)))))
             assert(term_equals(x_val, expected), "append([1,2], [3,4], X) should give X = [1,2,3,4]")
         }
         _ => { assert(false, "append([1,2], [3,4], X) should succeed") }
@@ -84,7 +84,7 @@ let test_append_empty_first: fn() -> void = fn() -> void {
 
     // Query: append([], [1, 2], X)
     let list1: Term = Atom(empty_list_atom)
-    let list2: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list2: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
         Nil
@@ -106,7 +106,7 @@ let test_append_empty_second: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([1, 2], [], X)
-    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list1: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
     let list2: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil)))),
@@ -151,9 +151,9 @@ let test_append_verify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([1, 2], [3, 4], [1, 2, 3, 4])
-    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
-    let list2: Term = int_list(Cons(3, Cons(4, Nil)))
-    let expected: Term = int_list(Cons(1, Cons(2, Cons(3, Cons(4, Nil)))))
+    let list1: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
+    let list2: Term = int_list(Cons(3_i64, Cons(4_i64, Nil)))
+    let expected: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Cons(4_i64, Nil)))))
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(expected, Nil)))),
         Nil
@@ -172,9 +172,9 @@ let test_append_verify_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([1, 2], [3, 4], [1, 2, 3])  -- wrong result
-    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
-    let list2: Term = int_list(Cons(3, Cons(4, Nil)))
-    let wrong: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list1: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
+    let list2: Term = int_list(Cons(3_i64, Cons(4_i64, Nil)))
+    let wrong: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("append", Cons(list1, Cons(list2, Cons(wrong, Nil)))),
         Nil
@@ -197,9 +197,9 @@ let test_member_first: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: member(1, [1, 2, 3])
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("member", Cons(Num(1), Cons(list, Nil))),
+        Compound("member", Cons(Num(1_i64), Cons(list, Nil))),
         Nil
     )
 
@@ -216,9 +216,9 @@ let test_member_middle: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: member(2, [1, 2, 3])
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("member", Cons(Num(2), Cons(list, Nil))),
+        Compound("member", Cons(Num(2_i64), Cons(list, Nil))),
         Nil
     )
 
@@ -235,9 +235,9 @@ let test_member_last: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: member(3, [1, 2, 3])
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("member", Cons(Num(3), Cons(list, Nil))),
+        Compound("member", Cons(Num(3_i64), Cons(list, Nil))),
         Nil
     )
 
@@ -254,9 +254,9 @@ let test_member_not_found: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: member(4, [1, 2, 3])
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("member", Cons(Num(4), Cons(list, Nil))),
+        Compound("member", Cons(Num(4_i64), Cons(list, Nil))),
         Nil
     )
 
@@ -275,7 +275,7 @@ let test_member_empty_list_atom: fn() -> void = fn() -> void {
     // Query: member(1, [])
     let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
-        Compound("member", Cons(Num(1), Cons(empty, Nil))),
+        Compound("member", Cons(Num(1_i64), Cons(empty, Nil))),
         Nil
     )
 
@@ -292,7 +292,7 @@ let test_member_unify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: member(X, [1, 2, 3]) - should unify X with 1 (first solution)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("member", Cons(Var("X"), Cons(list, Nil))),
         Nil
@@ -303,7 +303,7 @@ let test_member_unify: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(1)), "member(X, [1,2,3]) should give X = 1 first")
+            assert(term_equals(x_val, Num(1_i64)), "member(X, [1,2,3]) should give X = 1 first")
         }
         _ => { assert(false, "member(X, [1,2,3]) should succeed") }
     }
@@ -348,7 +348,7 @@ let test_length_empty: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(0)), "length([], X) should give X = 0")
+            assert(term_equals(x_val, Num(0_i64)), "length([], X) should give X = 0")
         }
         _ => { assert(false, "length([], X) should succeed") }
     }
@@ -359,7 +359,7 @@ let test_length_three: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: length([1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("length", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -370,7 +370,7 @@ let test_length_three: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(3)), "length([1,2,3], X) should give X = 3")
+            assert(term_equals(x_val, Num(3_i64)), "length([1,2,3], X) should give X = 3")
         }
         _ => { assert(false, "length([1,2,3], X) should succeed") }
     }
@@ -381,9 +381,9 @@ let test_length_verify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: length([1, 2, 3], 3)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("length", Cons(list, Cons(Num(3), Nil))),
+        Compound("length", Cons(list, Cons(Num(3_i64), Nil))),
         Nil
     )
 
@@ -400,9 +400,9 @@ let test_length_verify_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: length([1, 2, 3], 4)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("length", Cons(list, Cons(Num(4), Nil))),
+        Compound("length", Cons(list, Cons(Num(4_i64), Nil))),
         Nil
     )
 
@@ -445,7 +445,7 @@ let test_reverse_single: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: reverse([1], X)
-    let list: Term = int_list(Cons(1, Nil))
+    let list: Term = int_list(Cons(1_i64, Nil))
     let query: Goals = Cons(
         Compound("reverse", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -467,7 +467,7 @@ let test_reverse_multiple: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: reverse([1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("reverse", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -478,7 +478,7 @@ let test_reverse_multiple: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+            let expected: Term = int_list(Cons(3_i64, Cons(2_i64, Cons(1_i64, Nil))))
             assert(term_equals(x_val, expected), "reverse([1,2,3], X) should give X = [3,2,1]")
         }
         _ => { assert(false, "reverse([1,2,3], X) should succeed") }
@@ -490,8 +490,8 @@ let test_reverse_verify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: reverse([1, 2, 3], [3, 2, 1])
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
-    let reversed: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
+    let reversed: Term = int_list(Cons(3_i64, Cons(2_i64, Cons(1_i64, Nil))))
     let query: Goals = Cons(
         Compound("reverse", Cons(list, Cons(reversed, Nil))),
         Nil
@@ -510,7 +510,7 @@ let test_reverse_verify_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: reverse([1, 2, 3], [1, 2, 3])
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("reverse", Cons(list, Cons(list, Nil))),
         Nil
@@ -535,7 +535,7 @@ let test_nth0_first: fn() -> void = fn() -> void {
     // Query: nth0(0, [a, b, c], X)
     let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
     let query: Goals = Cons(
-        Compound("nth0", Cons(Num(0), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("nth0", Cons(Num(0_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -557,7 +557,7 @@ let test_nth0_middle: fn() -> void = fn() -> void {
     // Query: nth0(1, [a, b, c], X)
     let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
     let query: Goals = Cons(
-        Compound("nth0", Cons(Num(1), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("nth0", Cons(Num(1_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -579,7 +579,7 @@ let test_nth0_last: fn() -> void = fn() -> void {
     // Query: nth0(2, [a, b, c], X)
     let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
     let query: Goals = Cons(
-        Compound("nth0", Cons(Num(2), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("nth0", Cons(Num(2_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -601,7 +601,7 @@ let test_nth0_out_of_bounds: fn() -> void = fn() -> void {
     // Query: nth0(3, [a, b, c], X) - index out of bounds
     let list: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
     let query: Goals = Cons(
-        Compound("nth0", Cons(Num(3), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("nth0", Cons(Num(3_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -618,9 +618,9 @@ let test_nth0_verify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: nth0(1, [1, 2, 3], 2)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("nth0", Cons(Num(1), Cons(list, Cons(Num(2), Nil)))),
+        Compound("nth0", Cons(Num(1_i64), Cons(list, Cons(Num(2_i64), Nil)))),
         Nil
     )
 
@@ -641,7 +641,7 @@ let test_last_single: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: last([1], X)
-    let list: Term = int_list(Cons(1, Nil))
+    let list: Term = int_list(Cons(1_i64, Nil))
     let query: Goals = Cons(
         Compound("last", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -652,7 +652,7 @@ let test_last_single: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(1)), "last([1], X) should give X = 1")
+            assert(term_equals(x_val, Num(1_i64)), "last([1], X) should give X = 1")
         }
         _ => { assert(false, "last([1], X) should succeed") }
     }
@@ -663,7 +663,7 @@ let test_last_multiple: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: last([1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
         Compound("last", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -674,7 +674,7 @@ let test_last_multiple: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(3)), "last([1,2,3], X) should give X = 3")
+            assert(term_equals(x_val, Num(3_i64)), "last([1,2,3], X) should give X = 3")
         }
         _ => { assert(false, "last([1,2,3], X) should succeed") }
     }
@@ -751,15 +751,15 @@ let test_try_list_builtin_append: fn() -> void = fn() -> void {
 }
 
 let test_try_list_builtin_member: fn() -> void = fn() -> void {
-    let list: Term = int_list(Cons(1, Nil))
-    let goal: Term = Compound("member", Cons(Num(1), Cons(list, Nil)))
+    let list: Term = int_list(Cons(1_i64, Nil))
+    let goal: Term = Compound("member", Cons(Num(1_i64), Cons(list, Nil)))
     let result: BuiltinResult = try_list_builtin(goal, Nil, empty_subst())
     assert(is_builtin_success(result), "member/2 should return success")
     return
 }
 
 let test_try_list_builtin_unknown: fn() -> void = fn() -> void {
-    let goal: Term = Compound("unknown", Cons(Num(1), Nil))
+    let goal: Term = Compound("unknown", Cons(Num(1_i64), Nil))
     let result: BuiltinResult = try_list_builtin(goal, Nil, empty_subst())
     assert(is_not_builtin(result), "Unknown predicate should return BNotBuiltin")
     return
@@ -773,8 +773,8 @@ let test_list_chain: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: append([1, 2], [3], X), length(X, N), reverse(X, R)
-    let list1: Term = int_list(Cons(1, Cons(2, Nil)))
-    let list2: Term = int_list(Cons(3, Nil))
+    let list1: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
+    let list2: Term = int_list(Cons(3_i64, Nil))
 
     let g1: Term = Compound("append", Cons(list1, Cons(list2, Cons(Var("X"), Nil))))
     let g2: Term = Compound("length", Cons(Var("X"), Cons(Var("N"), Nil)))
@@ -790,11 +790,11 @@ let test_list_chain: fn() -> void = fn() -> void {
             let n_val: Term = apply(subst, Var("N"))
             let r_val: Term = apply(subst, Var("R"))
 
-            let expected_x: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
-            let expected_r: Term = int_list(Cons(3, Cons(2, Cons(1, Nil))))
+            let expected_x: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
+            let expected_r: Term = int_list(Cons(3_i64, Cons(2_i64, Cons(1_i64, Nil))))
 
             assert(term_equals(x_val, expected_x), "X should be [1,2,3]")
-            assert(term_equals(n_val, Num(3)), "N should be 3")
+            assert(term_equals(n_val, Num(3_i64)), "N should be 3")
             assert(term_equals(r_val, expected_r), "R should be [3,2,1]")
         }
         _ => { assert(false, "List chain query should succeed") }
@@ -809,7 +809,7 @@ let test_member_with_nth0: fn() -> void = fn() -> void {
     let list1: Term = atom_list(Cons("a", Cons("b", Cons("c", Nil))))
     let list2: Term = atom_list(Cons("x", Cons("b", Cons("y", Nil))))
 
-    let g1: Term = Compound("nth0", Cons(Num(1), Cons(list1, Cons(Var("X"), Nil))))
+    let g1: Term = Compound("nth0", Cons(Num(1_i64), Cons(list1, Cons(Var("X"), Nil))))
     let g2: Term = Compound("member", Cons(Var("X"), Cons(list2, Nil)))
 
     let query: Goals = Cons(g1, Cons(g2, Nil))
@@ -834,9 +834,9 @@ let test_select_first: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: select(1, [1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("select", Cons(Num(1), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("select", Cons(Num(1_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -845,7 +845,7 @@ let test_select_first: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(2, Cons(3, Nil)))
+            let expected: Term = int_list(Cons(2_i64, Cons(3_i64, Nil)))
             assert(term_equals(x_val, expected), "select(1, [1,2,3], X) should give X = [2,3]")
         }
         _ => { assert(false, "select(1, [1,2,3], X) should succeed") }
@@ -857,9 +857,9 @@ let test_select_middle: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: select(2, [1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("select", Cons(Num(2), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("select", Cons(Num(2_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -868,7 +868,7 @@ let test_select_middle: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(1, Cons(3, Nil)))
+            let expected: Term = int_list(Cons(1_i64, Cons(3_i64, Nil)))
             assert(term_equals(x_val, expected), "select(2, [1,2,3], X) should give X = [1,3]")
         }
         _ => { assert(false, "select(2, [1,2,3], X) should succeed") }
@@ -880,9 +880,9 @@ let test_select_last: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: select(3, [1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("select", Cons(Num(3), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("select", Cons(Num(3_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -891,7 +891,7 @@ let test_select_last: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            let expected: Term = int_list(Cons(1, Cons(2, Nil)))
+            let expected: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
             assert(term_equals(x_val, expected), "select(3, [1,2,3], X) should give X = [1,2]")
         }
         _ => { assert(false, "select(3, [1,2,3], X) should succeed") }
@@ -903,9 +903,9 @@ let test_select_not_found: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: select(4, [1, 2, 3], X)
-    let list: Term = int_list(Cons(1, Cons(2, Cons(3, Nil))))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Cons(3_i64, Nil))))
     let query: Goals = Cons(
-        Compound("select", Cons(Num(4), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("select", Cons(Num(4_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -924,7 +924,7 @@ let test_select_empty: fn() -> void = fn() -> void {
     // Query: select(1, [], X)
     let empty: Term = Atom(empty_list_atom)
     let query: Goals = Cons(
-        Compound("select", Cons(Num(1), Cons(empty, Cons(Var("X"), Nil)))),
+        Compound("select", Cons(Num(1_i64), Cons(empty, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -941,9 +941,9 @@ let test_select_single: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: select(1, [1], X)
-    let list: Term = int_list(Cons(1, Nil))
+    let list: Term = int_list(Cons(1_i64, Nil))
     let query: Goals = Cons(
-        Compound("select", Cons(Num(1), Cons(list, Cons(Var("X"), Nil)))),
+        Compound("select", Cons(Num(1_i64), Cons(list, Cons(Var("X"), Nil)))),
         Nil
     )
 
@@ -1013,7 +1013,7 @@ let test_permutation_single: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: permutation([1], X)
-    let list: Term = int_list(Cons(1, Nil))
+    let list: Term = int_list(Cons(1_i64, Nil))
     let query: Goals = Cons(
         Compound("permutation", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -1035,7 +1035,7 @@ let test_permutation_two: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: permutation([1, 2], X) - first solution should be [1, 2]
-    let list: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
     let query: Goals = Cons(
         Compound("permutation", Cons(list, Cons(Var("X"), Nil))),
         Nil
@@ -1058,7 +1058,7 @@ let test_permutation_verify: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: permutation([1, 2], [1, 2]) - should succeed
-    let list: Term = int_list(Cons(1, Cons(2, Nil)))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
     let query: Goals = Cons(
         Compound("permutation", Cons(list, Cons(list, Nil))),
         Nil
@@ -1077,8 +1077,8 @@ let test_permutation_verify_reversed: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: permutation([1, 2], [2, 1]) - should succeed (it's a valid permutation)
-    let list: Term = int_list(Cons(1, Cons(2, Nil)))
-    let reversed: Term = int_list(Cons(2, Cons(1, Nil)))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
+    let reversed: Term = int_list(Cons(2_i64, Cons(1_i64, Nil)))
     let query: Goals = Cons(
         Compound("permutation", Cons(list, Cons(reversed, Nil))),
         Nil
@@ -1097,8 +1097,8 @@ let test_permutation_wrong_length_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: permutation([1, 2], [1]) - should fail (different lengths)
-    let list: Term = int_list(Cons(1, Cons(2, Nil)))
-    let shorter: Term = int_list(Cons(1, Nil))
+    let list: Term = int_list(Cons(1_i64, Cons(2_i64, Nil)))
+    let shorter: Term = int_list(Cons(1_i64, Nil))
     let query: Goals = Cons(
         Compound("permutation", Cons(list, Cons(shorter, Nil))),
         Nil

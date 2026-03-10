@@ -27,25 +27,25 @@ let test_atom_to_string: fn() -> void = fn() -> void {
 }
 
 let test_num_positive_to_string: fn() -> void = fn() -> void {
-    let n: Term = Num(42)
+    let n: Term = Num(42_i64)
     assert(term_to_string(n) == "42", "Positive number should print correctly")
     return
 }
 
 let test_num_negative_to_string: fn() -> void = fn() -> void {
-    let n: Term = Num(-7)
+    let n: Term = Num(-7_i64)
     assert(term_to_string(n) == "-7", "Negative number should print correctly")
     return
 }
 
 let test_num_zero_to_string: fn() -> void = fn() -> void {
-    let n: Term = Num(0)
+    let n: Term = Num(0_i64)
     assert(term_to_string(n) == "0", "Zero should print correctly")
     return
 }
 
 let test_simple_compound_to_string: fn() -> void = fn() -> void {
-    let c: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1), Nil)))
+    let c: Term = Compound("foo", Cons(Atom("a"), Cons(Num(1_i64), Nil)))
     assert(term_to_string(c) == "foo(a, 1)", "Compound should use functor(args) notation")
     return
 }
@@ -68,41 +68,41 @@ let test_empty_list_to_string: fn() -> void = fn() -> void {
 }
 
 let test_single_element_list_to_string: fn() -> void = fn() -> void {
-    let list: Term = list_to_term(Cons(Num(1), Nil))
+    let list: Term = list_to_term(Cons(Num(1_i64), Nil))
     assert(term_to_string(list) == "[1]", "Single element list should print as [1]")
     return
 }
 
 let test_simple_list_to_string: fn() -> void = fn() -> void {
-    let list: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let list: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
     assert(term_to_string(list) == "[1, 2, 3]", "List should print as [1, 2, 3]")
     return
 }
 
 let test_mixed_list_to_string: fn() -> void = fn() -> void {
-    let list: Term = list_to_term(Cons(Atom("a"), Cons(Var("X"), Cons(Num(42), Nil))))
+    let list: Term = list_to_term(Cons(Atom("a"), Cons(Var("X"), Cons(Num(42_i64), Nil))))
     assert(term_to_string(list) == "[a, X, 42]", "Mixed list should print correctly")
     return
 }
 
 let test_improper_list_with_var_tail: fn() -> void = fn() -> void {
     // [1, 2 | X]
-    let list: Term = cons(Num(1), cons(Num(2), Var("X")))
+    let list: Term = cons(Num(1_i64), cons(Num(2_i64), Var("X")))
     assert(term_to_string(list) == "[1, 2 | X]", "Improper list should use | notation")
     return
 }
 
 let test_improper_list_single_element: fn() -> void = fn() -> void {
     // [1 | X]
-    let list: Term = cons(Num(1), Var("X"))
+    let list: Term = cons(Num(1_i64), Var("X"))
     assert(term_to_string(list) == "[1 | X]", "Single element improper list should print correctly")
     return
 }
 
 let test_nested_lists: fn() -> void = fn() -> void {
     // [[1, 2], [3, 4]]
-    let inner1: Term = list_to_term(Cons(Num(1), Cons(Num(2), Nil)))
-    let inner2: Term = list_to_term(Cons(Num(3), Cons(Num(4), Nil)))
+    let inner1: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
+    let inner2: Term = list_to_term(Cons(Num(3_i64), Cons(Num(4_i64), Nil)))
     let outer: Term = list_to_term(Cons(inner1, Cons(inner2, Nil)))
     assert(term_to_string(outer) == "[[1, 2], [3, 4]]", "Nested lists should print correctly")
     return
@@ -120,7 +120,7 @@ let test_addition_operator: fn() -> void = fn() -> void {
 }
 
 let test_subtraction_operator: fn() -> void = fn() -> void {
-    let sub: Term = Compound("-", Cons(Num(5), Cons(Num(3), Nil)))
+    let sub: Term = Compound("-", Cons(Num(5_i64), Cons(Num(3_i64), Nil)))
     assert(term_to_string(sub) == "5 - 3", "Subtraction should use infix notation")
     return
 }
@@ -132,43 +132,43 @@ let test_multiplication_operator: fn() -> void = fn() -> void {
 }
 
 let test_division_operator: fn() -> void = fn() -> void {
-    let div: Term = Compound("/", Cons(Num(10), Cons(Num(2), Nil)))
+    let div: Term = Compound("/", Cons(Num(10_i64), Cons(Num(2_i64), Nil)))
     assert(term_to_string(div) == "10 / 2", "Division should use infix notation")
     return
 }
 
 let test_integer_division_operator: fn() -> void = fn() -> void {
-    let div: Term = Compound("//", Cons(Num(10), Cons(Num(3), Nil)))
+    let div: Term = Compound("//", Cons(Num(10_i64), Cons(Num(3_i64), Nil)))
     assert(term_to_string(div) == "10 // 3", "Integer division should use infix notation")
     return
 }
 
 let test_mod_operator: fn() -> void = fn() -> void {
-    let mod_term: Term = Compound("mod", Cons(Num(10), Cons(Num(3), Nil)))
+    let mod_term: Term = Compound("mod", Cons(Num(10_i64), Cons(Num(3_i64), Nil)))
     assert(term_to_string(mod_term) == "10 mod 3", "Mod should use infix notation")
     return
 }
 
 let test_power_operator: fn() -> void = fn() -> void {
-    let pow: Term = Compound("^", Cons(Num(2), Cons(Num(8), Nil)))
+    let pow: Term = Compound("^", Cons(Num(2_i64), Cons(Num(8_i64), Nil)))
     assert(term_to_string(pow) == "2 ^ 8", "Power should use infix notation")
     return
 }
 
 let test_comparison_equals: fn() -> void = fn() -> void {
-    let eq: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let eq: Term = Compound("=", Cons(Var("X"), Cons(Num(5_i64), Nil)))
     assert(term_to_string(eq) == "X = 5", "Equals should use infix notation")
     return
 }
 
 let test_comparison_less_than: fn() -> void = fn() -> void {
-    let lt: Term = Compound("<", Cons(Var("X"), Cons(Num(10), Nil)))
+    let lt: Term = Compound("<", Cons(Var("X"), Cons(Num(10_i64), Nil)))
     assert(term_to_string(lt) == "X < 10", "Less than should use infix notation")
     return
 }
 
 let test_comparison_greater_than: fn() -> void = fn() -> void {
-    let gt: Term = Compound(">", Cons(Num(5), Cons(Num(3), Nil)))
+    let gt: Term = Compound(">", Cons(Num(5_i64), Cons(Num(3_i64), Nil)))
     assert(term_to_string(gt) == "5 > 3", "Greater than should use infix notation")
     return
 }
@@ -181,7 +181,7 @@ let test_comparison_not_equals: fn() -> void = fn() -> void {
 
 let test_is_operator: fn() -> void = fn() -> void {
     // X is 2 + 3
-    let add: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let add: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let is_term: Term = Compound("is", Cons(Var("X"), Cons(add, Nil)))
     assert(term_to_string(is_term) == "X is 2 + 3", "Is operator should use infix notation")
     return
@@ -202,9 +202,9 @@ let test_univ_operator: fn() -> void = fn() -> void {
 let test_precedence_add_mul: fn() -> void = fn() -> void {
     // 1 + 2 * 3 - multiplication binds tighter
     // Inner: 2 * 3
-    let mul: Term = Compound("*", Cons(Num(2), Cons(Num(3), Nil)))
+    let mul: Term = Compound("*", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     // Outer: 1 + (2 * 3)
-    let add: Term = Compound("+", Cons(Num(1), Cons(mul, Nil)))
+    let add: Term = Compound("+", Cons(Num(1_i64), Cons(mul, Nil)))
     let result: string = term_to_string(add)
     // Should print without extra parens since * binds tighter than +
     assert(result == "1 + 2 * 3", "Precedence: 1 + 2 * 3 should not need parens")
@@ -213,8 +213,8 @@ let test_precedence_add_mul: fn() -> void = fn() -> void {
 
 let test_precedence_parens_needed: fn() -> void = fn() -> void {
     // (1 + 2) * 3 - parens needed because + is looser than *
-    let add: Term = Compound("+", Cons(Num(1), Cons(Num(2), Nil)))
-    let mul: Term = Compound("*", Cons(add, Cons(Num(3), Nil)))
+    let add: Term = Compound("+", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
+    let mul: Term = Compound("*", Cons(add, Cons(Num(3_i64), Nil)))
     let result: string = term_to_string(mul)
     // When + appears as operand of *, parens are needed
     assert(result == "(1 + 2) * 3", "Precedence: (1 + 2) * 3 needs parens")
@@ -223,8 +223,8 @@ let test_precedence_parens_needed: fn() -> void = fn() -> void {
 
 let test_precedence_nested_same: fn() -> void = fn() -> void {
     // 1 + 2 + 3 (left associative, same precedence)
-    let add1: Term = Compound("+", Cons(Num(1), Cons(Num(2), Nil)))
-    let add2: Term = Compound("+", Cons(add1, Cons(Num(3), Nil)))
+    let add1: Term = Compound("+", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
+    let add2: Term = Compound("+", Cons(add1, Cons(Num(3_i64), Nil)))
     let result: string = term_to_string(add2)
     // Same precedence, left associative - no parens needed
     assert(result == "(1 + 2) + 3" or result == "1 + 2 + 3", "Same precedence chained operators")
@@ -233,8 +233,8 @@ let test_precedence_nested_same: fn() -> void = fn() -> void {
 
 let test_comparison_with_arithmetic: fn() -> void = fn() -> void {
     // X + 1 > Y * 2
-    let add: Term = Compound("+", Cons(Var("X"), Cons(Num(1), Nil)))
-    let mul: Term = Compound("*", Cons(Var("Y"), Cons(Num(2), Nil)))
+    let add: Term = Compound("+", Cons(Var("X"), Cons(Num(1_i64), Nil)))
+    let mul: Term = Compound("*", Cons(Var("Y"), Cons(Num(2_i64), Nil)))
     let gt: Term = Compound(">", Cons(add, Cons(mul, Nil)))
     let result: string = term_to_string(gt)
     // Arithmetic operators bind tighter than comparison
@@ -290,8 +290,8 @@ let test_simple_rule_to_string: fn() -> void = fn() -> void {
 let test_rule_with_arithmetic_to_string: fn() -> void = fn() -> void {
     // factorial(N, F) :- N > 0, N1 is N - 1, factorial(N1, F1), F is N * F1.
     let head: Term = Compound("factorial", Cons(Var("N"), Cons(Var("F"), Nil)))
-    let body1: Term = Compound(">", Cons(Var("N"), Cons(Num(0), Nil)))
-    let n_minus_1: Term = Compound("-", Cons(Var("N"), Cons(Num(1), Nil)))
+    let body1: Term = Compound(">", Cons(Var("N"), Cons(Num(0_i64), Nil)))
+    let n_minus_1: Term = Compound("-", Cons(Var("N"), Cons(Num(1_i64), Nil)))
     let body2: Term = Compound("is", Cons(Var("N1"), Cons(n_minus_1, Nil)))
     let body3: Term = Compound("factorial", Cons(Var("N1"), Cons(Var("F1"), Nil)))
     let n_times_f1: Term = Compound("*", Cons(Var("N"), Cons(Var("F1"), Nil)))
@@ -314,7 +314,7 @@ let test_empty_substitution_to_string: fn() -> void = fn() -> void {
 }
 
 let test_single_user_binding: fn() -> void = fn() -> void {
-    let subst: Substitution = bind(empty_subst(), "X", Num(42))
+    let subst: Substitution = bind(empty_subst(), "X", Num(42_i64))
     let result: string = substitution_to_string(subst)
     assert(result == "{X = 42}", "Single user binding should print correctly")
     return
@@ -322,8 +322,8 @@ let test_single_user_binding: fn() -> void = fn() -> void {
 
 let test_multiple_user_bindings: fn() -> void = fn() -> void {
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "X", Num(1))
-    subst = bind(subst, "Y", Num(2))
+    subst = bind(subst, "X", Num(1_i64))
+    subst = bind(subst, "Y", Num(2_i64))
     let result: string = substitution_to_string(subst)
     // Order depends on binding order
     assert(result == "{Y = 2, X = 1}" or result == "{X = 1, Y = 2}", "Multiple user bindings should print")
@@ -333,8 +333,8 @@ let test_multiple_user_bindings: fn() -> void = fn() -> void {
 let test_filter_internal_variables: fn() -> void = fn() -> void {
     // Simulate internal variables created during resolution: X_1, Y_23
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "X", Num(42))        // User variable
-    subst = bind(subst, "X_1", Num(100))     // Internal - should be filtered
+    subst = bind(subst, "X", Num(42_i64))        // User variable
+    subst = bind(subst, "X_1", Num(100_i64))     // Internal - should be filtered
     subst = bind(subst, "Y_23", Atom("foo")) // Internal - should be filtered
     subst = bind(subst, "Z", Atom("bar"))    // User variable
 
@@ -350,9 +350,9 @@ let test_filter_internal_variables: fn() -> void = fn() -> void {
 let test_user_var_with_underscore_in_name: fn() -> void = fn() -> void {
     // User variable with underscore NOT followed by just digits
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "My_Var", Num(42))      // User variable (has letters after _)
+    subst = bind(subst, "My_Var", Num(42_i64))      // User variable (has letters after _)
     subst = bind(subst, "X_temp", Atom("foo"))  // User variable (has letters after _)
-    subst = bind(subst, "A_1", Num(1))          // Internal (only digits after _)
+    subst = bind(subst, "A_1", Num(1_i64))          // Internal (only digits after _)
 
     let result: string = substitution_to_string(subst)
     assert(std.string.contains(result, "My_Var"), "My_Var should appear (underscore + letters)")
@@ -364,7 +364,7 @@ let test_user_var_with_underscore_in_name: fn() -> void = fn() -> void {
 let test_substitution_applies_full_chain: fn() -> void = fn() -> void {
     // X -> Y, Y -> 42; should show X = 42, not X = Y
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "Y", Num(42))
+    subst = bind(subst, "Y", Num(42_i64))
     subst = bind(subst, "X", Var("Y"))
 
     let result: string = substitution_to_string(subst)
@@ -376,8 +376,8 @@ let test_substitution_applies_full_chain: fn() -> void = fn() -> void {
 
 let test_substitution_to_string_bare: fn() -> void = fn() -> void {
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "X", Num(1))
-    subst = bind(subst, "Y", Num(2))
+    subst = bind(subst, "X", Num(1_i64))
+    subst = bind(subst, "Y", Num(2_i64))
     let result: string = substitution_to_string_bare(subst)
     // Should not have braces
     assert(not std.string.contains(result, "{"), "Bare format should not have braces")
@@ -391,7 +391,7 @@ let test_substitution_to_string_bare: fn() -> void = fn() -> void {
 
 let test_format_query_bindings_single: fn() -> void = fn() -> void {
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "X", Num(42))
+    subst = bind(subst, "X", Num(42_i64))
     let query_vars: List[string] = Cons("X", Nil)
     let result: List[string] = format_query_bindings(subst, query_vars)
     match result {
@@ -404,7 +404,7 @@ let test_format_query_bindings_single: fn() -> void = fn() -> void {
 let test_format_query_bindings_filters_unbound: fn() -> void = fn() -> void {
     // X is bound, Y is not
     var subst: Substitution = empty_subst()
-    subst = bind(subst, "X", Num(42))
+    subst = bind(subst, "X", Num(42_i64))
     let query_vars: List[string] = Cons("X", Cons("Y", Nil))
     let result: List[string] = format_query_bindings(subst, query_vars)
     // Should only show X = 42, not Y = Y
@@ -447,7 +447,7 @@ let test_format_query_bindings_compound_value: fn() -> void = fn() -> void {
 let test_format_query_bindings_list_value: fn() -> void = fn() -> void {
     // X = [1, 2, 3]
     var subst: Substitution = empty_subst()
-    let value: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let value: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
     subst = bind(subst, "X", value)
     let query_vars: List[string] = Cons("X", Nil)
     let result: List[string] = format_query_bindings(subst, query_vars)
@@ -530,5 +530,4 @@ pub effect fn run_all_tests() -> IO[void] {
     test_format_query_bindings_list_value()
 
     std.io.println("All printer tests passed!")
-    return
 }

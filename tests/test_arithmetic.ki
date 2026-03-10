@@ -31,7 +31,7 @@ let factorial_prog: fn() -> Program = fn() -> Program {
 
     // factorial(0, 1).
     let base_case: Clause = make_fact(
-        Compound("factorial", Cons(Num(0), Cons(Num(1), Nil)))
+        Compound("factorial", Cons(Num(0_i64), Cons(Num(1_i64), Nil)))
     )
     prog = add_clause(prog, base_case)
 
@@ -40,11 +40,11 @@ let factorial_prog: fn() -> Program = fn() -> Program {
         Compound("factorial", Cons(Var("N"), Cons(Var("F"), Nil))),
         Cons(
             // N > 0
-            Compound(">", Cons(Var("N"), Cons(Num(0), Nil))),
+            Compound(">", Cons(Var("N"), Cons(Num(0_i64), Nil))),
             Cons(
                 // N1 is N - 1
                 Compound("is", Cons(Var("N1"), Cons(
-                    Compound("-", Cons(Var("N"), Cons(Num(1), Nil))),
+                    Compound("-", Cons(Var("N"), Cons(Num(1_i64), Nil))),
                     Nil
                 ))),
                 Cons(
@@ -76,13 +76,13 @@ let fibonacci_prog: fn() -> Program = fn() -> Program {
 
     // fib(0, 0).
     let base0: Clause = make_fact(
-        Compound("fib", Cons(Num(0), Cons(Num(0), Nil)))
+        Compound("fib", Cons(Num(0_i64), Cons(Num(0_i64), Nil)))
     )
     prog = add_clause(prog, base0)
 
     // fib(1, 1).
     let base1: Clause = make_fact(
-        Compound("fib", Cons(Num(1), Cons(Num(1), Nil)))
+        Compound("fib", Cons(Num(1_i64), Cons(Num(1_i64), Nil)))
     )
     prog = add_clause(prog, base1)
 
@@ -91,17 +91,17 @@ let fibonacci_prog: fn() -> Program = fn() -> Program {
         Compound("fib", Cons(Var("N"), Cons(Var("F"), Nil))),
         Cons(
             // N > 1
-            Compound(">", Cons(Var("N"), Cons(Num(1), Nil))),
+            Compound(">", Cons(Var("N"), Cons(Num(1_i64), Nil))),
             Cons(
                 // N1 is N - 1
                 Compound("is", Cons(Var("N1"), Cons(
-                    Compound("-", Cons(Var("N"), Cons(Num(1), Nil))),
+                    Compound("-", Cons(Var("N"), Cons(Num(1_i64), Nil))),
                     Nil
                 ))),
                 Cons(
                     // N2 is N - 2
                     Compound("is", Cons(Var("N2"), Cons(
-                        Compound("-", Cons(Var("N"), Cons(Num(2), Nil))),
+                        Compound("-", Cons(Var("N"), Cons(Num(2_i64), Nil))),
                         Nil
                     ))),
                     Cons(
@@ -134,7 +134,7 @@ let fibonacci_prog: fn() -> Program = fn() -> Program {
 // =============================================================================
 
 let test_eval_number: fn() -> void = fn() -> void {
-    let result: ArithResult = eval_arith(Num(42))
+    let result: ArithResult = eval_arith(Num(42_i64))
     match result {
         ArithOk(n) => { assert(n == 42, "eval_arith(42) should be 42") }
         ArithError(_) => { assert(false, "eval_arith(42) should succeed") }
@@ -143,7 +143,7 @@ let test_eval_number: fn() -> void = fn() -> void {
 }
 
 let test_eval_negative_number: fn() -> void = fn() -> void {
-    let result: ArithResult = eval_arith(Num(-7))
+    let result: ArithResult = eval_arith(Num(-7_i64))
     match result {
         ArithOk(n) => { assert(n == -7, "eval_arith(-7) should be -7") }
         ArithError(_) => { assert(false, "eval_arith(-7) should succeed") }
@@ -153,7 +153,7 @@ let test_eval_negative_number: fn() -> void = fn() -> void {
 
 let test_eval_addition: fn() -> void = fn() -> void {
     // 2 + 3
-    let expr: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let expr: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 5, "2 + 3 should be 5") }
@@ -164,7 +164,7 @@ let test_eval_addition: fn() -> void = fn() -> void {
 
 let test_eval_subtraction: fn() -> void = fn() -> void {
     // 10 - 4
-    let expr: Term = Compound("-", Cons(Num(10), Cons(Num(4), Nil)))
+    let expr: Term = Compound("-", Cons(Num(10_i64), Cons(Num(4_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 6, "10 - 4 should be 6") }
@@ -175,7 +175,7 @@ let test_eval_subtraction: fn() -> void = fn() -> void {
 
 let test_eval_unary_minus: fn() -> void = fn() -> void {
     // -5 as unary
-    let expr: Term = Compound("-", Cons(Num(5), Nil))
+    let expr: Term = Compound("-", Cons(Num(5_i64), Nil))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == -5, "-5 should be -5") }
@@ -186,7 +186,7 @@ let test_eval_unary_minus: fn() -> void = fn() -> void {
 
 let test_eval_multiplication: fn() -> void = fn() -> void {
     // 6 * 7
-    let expr: Term = Compound("*", Cons(Num(6), Cons(Num(7), Nil)))
+    let expr: Term = Compound("*", Cons(Num(6_i64), Cons(Num(7_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 42, "6 * 7 should be 42") }
@@ -197,7 +197,7 @@ let test_eval_multiplication: fn() -> void = fn() -> void {
 
 let test_eval_division: fn() -> void = fn() -> void {
     // 20 / 4
-    let expr: Term = Compound("/", Cons(Num(20), Cons(Num(4), Nil)))
+    let expr: Term = Compound("/", Cons(Num(20_i64), Cons(Num(4_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 5, "20 / 4 should be 5") }
@@ -208,7 +208,7 @@ let test_eval_division: fn() -> void = fn() -> void {
 
 let test_eval_integer_division: fn() -> void = fn() -> void {
     // 17 // 5
-    let expr: Term = Compound("//", Cons(Num(17), Cons(Num(5), Nil)))
+    let expr: Term = Compound("//", Cons(Num(17_i64), Cons(Num(5_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 3, "17 // 5 should be 3") }
@@ -219,7 +219,7 @@ let test_eval_integer_division: fn() -> void = fn() -> void {
 
 let test_eval_modulo: fn() -> void = fn() -> void {
     // 17 mod 5
-    let expr: Term = Compound("mod", Cons(Num(17), Cons(Num(5), Nil)))
+    let expr: Term = Compound("mod", Cons(Num(17_i64), Cons(Num(5_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 2, "17 mod 5 should be 2") }
@@ -230,7 +230,7 @@ let test_eval_modulo: fn() -> void = fn() -> void {
 
 let test_eval_power: fn() -> void = fn() -> void {
     // 2 ^ 10
-    let expr: Term = Compound("^", Cons(Num(2), Cons(Num(10), Nil)))
+    let expr: Term = Compound("^", Cons(Num(2_i64), Cons(Num(10_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 1024, "2 ^ 10 should be 1024") }
@@ -241,7 +241,7 @@ let test_eval_power: fn() -> void = fn() -> void {
 
 let test_eval_power_zero: fn() -> void = fn() -> void {
     // 5 ^ 0
-    let expr: Term = Compound("^", Cons(Num(5), Cons(Num(0), Nil)))
+    let expr: Term = Compound("^", Cons(Num(5_i64), Cons(Num(0_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 1, "5 ^ 0 should be 1") }
@@ -252,8 +252,8 @@ let test_eval_power_zero: fn() -> void = fn() -> void {
 
 let test_eval_nested_expression: fn() -> void = fn() -> void {
     // (2 + 3) * 4 = 20
-    let inner: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
-    let expr: Term = Compound("*", Cons(inner, Cons(Num(4), Nil)))
+    let inner: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
+    let expr: Term = Compound("*", Cons(inner, Cons(Num(4_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 20, "(2 + 3) * 4 should be 20") }
@@ -265,9 +265,9 @@ let test_eval_nested_expression: fn() -> void = fn() -> void {
 let test_eval_complex_expression: fn() -> void = fn() -> void {
     // 2 + 3 * 4 - 5 = 2 + 12 - 5 = 9
     // Since we're building the AST manually, we represent as: (2 + (3 * 4)) - 5
-    let mul: Term = Compound("*", Cons(Num(3), Cons(Num(4), Nil)))
-    let add: Term = Compound("+", Cons(Num(2), Cons(mul, Nil)))
-    let expr: Term = Compound("-", Cons(add, Cons(Num(5), Nil)))
+    let mul: Term = Compound("*", Cons(Num(3_i64), Cons(Num(4_i64), Nil)))
+    let add: Term = Compound("+", Cons(Num(2_i64), Cons(mul, Nil)))
+    let expr: Term = Compound("-", Cons(add, Cons(Num(5_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithOk(n) => { assert(n == 9, "2 + 3 * 4 - 5 should be 9") }
@@ -303,7 +303,7 @@ let test_eval_atom_error: fn() -> void = fn() -> void {
 }
 
 let test_eval_division_by_zero_error: fn() -> void = fn() -> void {
-    let expr: Term = Compound("/", Cons(Num(10), Cons(Num(0), Nil)))
+    let expr: Term = Compound("/", Cons(Num(10_i64), Cons(Num(0_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithError(msg) => {
@@ -315,7 +315,7 @@ let test_eval_division_by_zero_error: fn() -> void = fn() -> void {
 }
 
 let test_eval_modulo_by_zero_error: fn() -> void = fn() -> void {
-    let expr: Term = Compound("mod", Cons(Num(10), Cons(Num(0), Nil)))
+    let expr: Term = Compound("mod", Cons(Num(10_i64), Cons(Num(0_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithError(msg) => {
@@ -327,7 +327,7 @@ let test_eval_modulo_by_zero_error: fn() -> void = fn() -> void {
 }
 
 let test_eval_unknown_operator_error: fn() -> void = fn() -> void {
-    let expr: Term = Compound("unknown_op", Cons(Num(1), Cons(Num(2), Nil)))
+    let expr: Term = Compound("unknown_op", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
     let result: ArithResult = eval_arith(expr)
     match result {
         ArithError(msg) => {
@@ -348,7 +348,7 @@ let test_is_simple: fn() -> void = fn() -> void {
     // Query: X is 2 + 3
     let query: Goals = Cons(
         Compound("is", Cons(Var("X"), Cons(
-            Compound("+", Cons(Num(2), Cons(Num(3), Nil))),
+            Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil))),
             Nil
         ))),
         Nil
@@ -359,7 +359,7 @@ let test_is_simple: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(5)), "X should be 5")
+            assert(term_equals(x_val, Num(5_i64)), "X should be 5")
         }
         _ => { assert(false, "X is 2 + 3 should succeed") }
     }
@@ -372,7 +372,7 @@ let test_is_with_multiplication: fn() -> void = fn() -> void {
     // Query: X is 6 * 7
     let query: Goals = Cons(
         Compound("is", Cons(Var("X"), Cons(
-            Compound("*", Cons(Num(6), Cons(Num(7), Nil))),
+            Compound("*", Cons(Num(6_i64), Cons(Num(7_i64), Nil))),
             Nil
         ))),
         Nil
@@ -383,7 +383,7 @@ let test_is_with_multiplication: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(42)), "X should be 42")
+            assert(term_equals(x_val, Num(42_i64)), "X should be 42")
         }
         _ => { assert(false, "X is 6 * 7 should succeed") }
     }
@@ -395,8 +395,8 @@ let test_is_unify_with_number: fn() -> void = fn() -> void {
 
     // Query: 5 is 2 + 3 (should succeed)
     let query: Goals = Cons(
-        Compound("is", Cons(Num(5), Cons(
-            Compound("+", Cons(Num(2), Cons(Num(3), Nil))),
+        Compound("is", Cons(Num(5_i64), Cons(
+            Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil))),
             Nil
         ))),
         Nil
@@ -416,8 +416,8 @@ let test_is_unify_fails: fn() -> void = fn() -> void {
 
     // Query: 4 is 2 + 3 (should fail)
     let query: Goals = Cons(
-        Compound("is", Cons(Num(4), Cons(
-            Compound("+", Cons(Num(2), Cons(Num(3), Nil))),
+        Compound("is", Cons(Num(4_i64), Cons(
+            Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil))),
             Nil
         ))),
         Nil
@@ -436,9 +436,9 @@ let test_is_with_bound_variable: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: Y = 3, X is Y + 2
-    let g1: Term = Compound("=", Cons(Var("Y"), Cons(Num(3), Nil)))
+    let g1: Term = Compound("=", Cons(Var("Y"), Cons(Num(3_i64), Nil)))
     let g2: Term = Compound("is", Cons(Var("X"), Cons(
-        Compound("+", Cons(Var("Y"), Cons(Num(2), Nil))),
+        Compound("+", Cons(Var("Y"), Cons(Num(2_i64), Nil))),
         Nil
     )))
 
@@ -449,7 +449,7 @@ let test_is_with_bound_variable: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(5)), "X should be 5")
+            assert(term_equals(x_val, Num(5_i64)), "X should be 5")
         }
         _ => { assert(false, "Y = 3, X is Y + 2 should succeed") }
     }
@@ -462,7 +462,7 @@ let test_is_with_unbound_variable_fails: fn() -> void = fn() -> void {
     // Query: X is Y + 1 (Y is unbound, should error)
     let query: Goals = Cons(
         Compound("is", Cons(Var("X"), Cons(
-            Compound("+", Cons(Var("Y"), Cons(Num(1), Nil))),
+            Compound("+", Cons(Var("Y"), Cons(Num(1_i64), Nil))),
             Nil
         ))),
         Nil
@@ -486,7 +486,7 @@ let test_less_than_succeeds: fn() -> void = fn() -> void {
 
     // Query: 3 < 5
     let query: Goals = Cons(
-        Compound("<", Cons(Num(3), Cons(Num(5), Nil))),
+        Compound("<", Cons(Num(3_i64), Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -504,7 +504,7 @@ let test_less_than_fails: fn() -> void = fn() -> void {
 
     // Query: 5 < 3
     let query: Goals = Cons(
-        Compound("<", Cons(Num(5), Cons(Num(3), Nil))),
+        Compound("<", Cons(Num(5_i64), Cons(Num(3_i64), Nil))),
         Nil
     )
 
@@ -522,7 +522,7 @@ let test_less_than_equal_fails: fn() -> void = fn() -> void {
 
     // Query: 5 < 5 (equal, not less)
     let query: Goals = Cons(
-        Compound("<", Cons(Num(5), Cons(Num(5), Nil))),
+        Compound("<", Cons(Num(5_i64), Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -540,7 +540,7 @@ let test_greater_than_succeeds: fn() -> void = fn() -> void {
 
     // Query: 10 > 7
     let query: Goals = Cons(
-        Compound(">", Cons(Num(10), Cons(Num(7), Nil))),
+        Compound(">", Cons(Num(10_i64), Cons(Num(7_i64), Nil))),
         Nil
     )
 
@@ -558,7 +558,7 @@ let test_greater_than_fails: fn() -> void = fn() -> void {
 
     // Query: 3 > 5
     let query: Goals = Cons(
-        Compound(">", Cons(Num(3), Cons(Num(5), Nil))),
+        Compound(">", Cons(Num(3_i64), Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -576,7 +576,7 @@ let test_less_equal_succeeds: fn() -> void = fn() -> void {
 
     // Query: 3 =< 5
     let query: Goals = Cons(
-        Compound("=<", Cons(Num(3), Cons(Num(5), Nil))),
+        Compound("=<", Cons(Num(3_i64), Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -594,7 +594,7 @@ let test_less_equal_with_equal_succeeds: fn() -> void = fn() -> void {
 
     // Query: 5 =< 5
     let query: Goals = Cons(
-        Compound("=<", Cons(Num(5), Cons(Num(5), Nil))),
+        Compound("=<", Cons(Num(5_i64), Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -612,7 +612,7 @@ let test_greater_equal_succeeds: fn() -> void = fn() -> void {
 
     // Query: 5 >= 3
     let query: Goals = Cons(
-        Compound(">=", Cons(Num(5), Cons(Num(3), Nil))),
+        Compound(">=", Cons(Num(5_i64), Cons(Num(3_i64), Nil))),
         Nil
     )
 
@@ -629,9 +629,9 @@ let test_comparison_with_expressions: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: 2 + 3 < 10
-    let left: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let left: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let query: Goals = Cons(
-        Compound("<", Cons(left, Cons(Num(10), Nil))),
+        Compound("<", Cons(left, Cons(Num(10_i64), Nil))),
         Nil
     )
 
@@ -648,8 +648,8 @@ let test_comparison_with_bound_vars: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: X = 5, Y = 3, X > Y
-    let g1: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
-    let g2: Term = Compound("=", Cons(Var("Y"), Cons(Num(3), Nil)))
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Num(5_i64), Nil)))
+    let g2: Term = Compound("=", Cons(Var("Y"), Cons(Num(3_i64), Nil)))
     let g3: Term = Compound(">", Cons(Var("X"), Cons(Var("Y"), Nil)))
 
     let query: Goals = Cons(g1, Cons(g2, Cons(g3, Nil)))
@@ -671,9 +671,9 @@ let test_arith_equal_succeeds: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: 2 + 3 =:= 5
-    let left: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let left: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let query: Goals = Cons(
-        Compound("=:=", Cons(left, Cons(Num(5), Nil))),
+        Compound("=:=", Cons(left, Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -690,9 +690,9 @@ let test_arith_equal_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: 2 + 3 =:= 6
-    let left: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let left: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let query: Goals = Cons(
-        Compound("=:=", Cons(left, Cons(Num(6), Nil))),
+        Compound("=:=", Cons(left, Cons(Num(6_i64), Nil))),
         Nil
     )
 
@@ -709,9 +709,9 @@ let test_arith_not_equal_succeeds: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: 2 + 3 =\= 6
-    let left: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let left: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let query: Goals = Cons(
-        Compound("=\\=", Cons(left, Cons(Num(6), Nil))),
+        Compound("=\\=", Cons(left, Cons(Num(6_i64), Nil))),
         Nil
     )
 
@@ -728,9 +728,9 @@ let test_arith_not_equal_fails: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: 2 + 3 =\= 5
-    let left: Term = Compound("+", Cons(Num(2), Cons(Num(3), Nil)))
+    let left: Term = Compound("+", Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
     let query: Goals = Cons(
-        Compound("=\\=", Cons(left, Cons(Num(5), Nil))),
+        Compound("=\\=", Cons(left, Cons(Num(5_i64), Nil))),
         Nil
     )
 
@@ -752,7 +752,7 @@ let test_factorial_0: fn() -> void = fn() -> void {
 
     // Query: factorial(0, X)
     let query: Goals = Cons(
-        Compound("factorial", Cons(Num(0), Cons(Var("X"), Nil))),
+        Compound("factorial", Cons(Num(0_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -761,7 +761,7 @@ let test_factorial_0: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(1)), "factorial(0) should be 1")
+            assert(term_equals(x_val, Num(1_i64)), "factorial(0) should be 1")
         }
         _ => { assert(false, "factorial(0, X) should succeed") }
     }
@@ -773,7 +773,7 @@ let test_factorial_5: fn() -> void = fn() -> void {
 
     // Query: factorial(5, X)
     let query: Goals = Cons(
-        Compound("factorial", Cons(Num(5), Cons(Var("X"), Nil))),
+        Compound("factorial", Cons(Num(5_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -782,7 +782,7 @@ let test_factorial_5: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(120)), "factorial(5) should be 120")
+            assert(term_equals(x_val, Num(120_i64)), "factorial(5) should be 120")
         }
         _ => { assert(false, "factorial(5, X) should succeed") }
     }
@@ -794,7 +794,7 @@ let test_factorial_10: fn() -> void = fn() -> void {
 
     // Query: factorial(10, X)
     let query: Goals = Cons(
-        Compound("factorial", Cons(Num(10), Cons(Var("X"), Nil))),
+        Compound("factorial", Cons(Num(10_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -803,7 +803,7 @@ let test_factorial_10: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(3628800)), "factorial(10) should be 3628800")
+            assert(term_equals(x_val, Num(3628800_i64)), "factorial(10) should be 3628800")
         }
         _ => { assert(false, "factorial(10, X) should succeed") }
     }
@@ -819,7 +819,7 @@ let test_fib_0: fn() -> void = fn() -> void {
 
     // Query: fib(0, X)
     let query: Goals = Cons(
-        Compound("fib", Cons(Num(0), Cons(Var("X"), Nil))),
+        Compound("fib", Cons(Num(0_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -828,7 +828,7 @@ let test_fib_0: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(0)), "fib(0) should be 0")
+            assert(term_equals(x_val, Num(0_i64)), "fib(0) should be 0")
         }
         _ => { assert(false, "fib(0, X) should succeed") }
     }
@@ -840,7 +840,7 @@ let test_fib_1: fn() -> void = fn() -> void {
 
     // Query: fib(1, X)
     let query: Goals = Cons(
-        Compound("fib", Cons(Num(1), Cons(Var("X"), Nil))),
+        Compound("fib", Cons(Num(1_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -849,7 +849,7 @@ let test_fib_1: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(1)), "fib(1) should be 1")
+            assert(term_equals(x_val, Num(1_i64)), "fib(1) should be 1")
         }
         _ => { assert(false, "fib(1, X) should succeed") }
     }
@@ -862,7 +862,7 @@ let test_fib_6: fn() -> void = fn() -> void {
     // Query: fib(6, X)
     // fib(6) = 8 (0, 1, 1, 2, 3, 5, 8)
     let query: Goals = Cons(
-        Compound("fib", Cons(Num(6), Cons(Var("X"), Nil))),
+        Compound("fib", Cons(Num(6_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -871,7 +871,7 @@ let test_fib_6: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(8)), "fib(6) should be 8")
+            assert(term_equals(x_val, Num(8_i64)), "fib(6) should be 8")
         }
         _ => { assert(false, "fib(6, X) should succeed") }
     }
@@ -884,7 +884,7 @@ let test_fib_10: fn() -> void = fn() -> void {
     // Query: fib(10, X)
     // fib(10) = 55
     let query: Goals = Cons(
-        Compound("fib", Cons(Num(10), Cons(Var("X"), Nil))),
+        Compound("fib", Cons(Num(10_i64), Cons(Var("X"), Nil))),
         Nil
     )
 
@@ -893,7 +893,7 @@ let test_fib_10: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(55)), "fib(10) should be 55")
+            assert(term_equals(x_val, Num(55_i64)), "fib(10) should be 55")
         }
         _ => { assert(false, "fib(10, X) should succeed") }
     }
@@ -905,14 +905,14 @@ let test_fib_10: fn() -> void = fn() -> void {
 // =============================================================================
 
 let test_arith_result_ok: fn() -> void = fn() -> void {
-    let result: ArithResult = ArithOk(42)
+    let result: ArithResult = ArithOk(42_i64)
     assert(is_arith_ok(result), "ArithOk should be ok")
     assert(not is_arith_error(result), "ArithOk should not be error")
     return
 }
 
 let test_arith_result_error: fn() -> void = fn() -> void {
-    let result: ArithResult = ArithError("test")
+    let result: ArithResult = ArithError(AEInvalidOperator { op: "test" })
     assert(not is_arith_ok(result), "ArithError should not be ok")
     assert(is_arith_error(result), "ArithError should be error")
     return
@@ -923,21 +923,21 @@ let test_arith_result_error: fn() -> void = fn() -> void {
 // =============================================================================
 
 let test_try_arith_builtin_is: fn() -> void = fn() -> void {
-    let goal: Term = Compound("is", Cons(Var("X"), Cons(Num(5), Nil)))
+    let goal: Term = Compound("is", Cons(Var("X"), Cons(Num(5_i64), Nil)))
     let result: BuiltinResult = try_arithmetic_builtin(goal, Nil, empty_subst())
     assert(is_builtin_success(result), "is/2 should return success")
     return
 }
 
 let test_try_arith_builtin_less: fn() -> void = fn() -> void {
-    let goal: Term = Compound("<", Cons(Num(3), Cons(Num(5), Nil)))
+    let goal: Term = Compound("<", Cons(Num(3_i64), Cons(Num(5_i64), Nil)))
     let result: BuiltinResult = try_arithmetic_builtin(goal, Nil, empty_subst())
     assert(is_builtin_success(result), "3 < 5 should return success")
     return
 }
 
 let test_try_arith_builtin_unknown: fn() -> void = fn() -> void {
-    let goal: Term = Compound("unknown", Cons(Num(1), Nil))
+    let goal: Term = Compound("unknown", Cons(Num(1_i64), Nil))
     let result: BuiltinResult = try_arithmetic_builtin(goal, Nil, empty_subst())
     assert(is_not_builtin(result), "Unknown predicate should return BNotBuiltin")
     return

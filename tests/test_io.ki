@@ -130,7 +130,7 @@ let test_write_atom: fn() -> void = fn() -> void {
 
 let test_write_number: fn() -> void = fn() -> void {
     // write(42) should return BIO with IOWrite("42")
-    let goal: Term = Compound("write", Cons(Num(42), Nil))
+    let goal: Term = Compound("write", Cons(Num(42_i64), Nil))
     let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
 
     assert(is_bio_result(result), "write/1 should return BIO result for number")
@@ -147,9 +147,9 @@ let test_write_number: fn() -> void = fn() -> void {
 
 let test_write_list: fn() -> void = fn() -> void {
     // write([1, 2, 3]) should return BIO with IOWrite("[1, 2, 3]")
-    let list: Term = Compound(".", Cons(Num(1), Cons(
-        Compound(".", Cons(Num(2), Cons(
-            Compound(".", Cons(Num(3), Cons(Atom("[]"), Nil))),
+    let list: Term = Compound(".", Cons(Num(1_i64), Cons(
+        Compound(".", Cons(Num(2_i64), Cons(
+            Compound(".", Cons(Num(3_i64), Cons(Atom("[]"), Nil))),
             Nil
         ))),
         Nil
@@ -188,7 +188,7 @@ let test_write_variable: fn() -> void = fn() -> void {
 
 let test_write_bound_variable: fn() -> void = fn() -> void {
     // write(X) where X is bound to hello should write "hello"
-    let subst: Substitution = extend(empty_subst(), "X", Atom("hello"))
+    let subst: Substitution = bind(empty_subst(), "X", Atom("hello"))
     let goal: Term = Compound("write", Cons(Var("X"), Nil))
     let result: BuiltinResult = try_io_builtin(goal, Nil, subst)
 
@@ -227,7 +227,7 @@ let test_writeln_atom: fn() -> void = fn() -> void {
 
 let test_writeln_compound: fn() -> void = fn() -> void {
     // writeln(foo(bar)) should return BIO with IOWriteLn("foo(bar)")
-    let term: Term = Compound("foo", Cons(Atom("bar"), Nil))
+    shadow let term: Term = Compound("foo", Cons(Atom("bar"), Nil))
     let goal: Term = Compound("writeln", Cons(term, Nil))
     let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
 
@@ -288,7 +288,7 @@ let test_read_returns_bio: fn() -> void = fn() -> void {
 let test_read_with_bound_var: fn() -> void = fn() -> void {
     // read(X) where X is bound to foo should still return BIO
     // (unification happens later in REPL)
-    let subst: Substitution = extend(empty_subst(), "X", Atom("foo"))
+    let subst: Substitution = bind(empty_subst(), "X", Atom("foo"))
     let goal: Term = Compound("read", Cons(Var("X"), Nil))
     let result: BuiltinResult = try_io_builtin(goal, Nil, subst)
 
@@ -331,7 +331,7 @@ let test_see_unbound_var_error: fn() -> void = fn() -> void {
 
 let test_see_number_error: fn() -> void = fn() -> void {
     // see(42) should return error (not a valid path)
-    let goal: Term = Compound("see", Cons(Num(42), Nil))
+    let goal: Term = Compound("see", Cons(Num(42_i64), Nil))
     let result: BuiltinResult = try_io_builtin(goal, Nil, empty_subst())
 
     match result {
@@ -578,5 +578,4 @@ pub effect fn main() -> IO[void] {
 
     std.io.println("")
     std.io.println("All I/O builtin tests passed!")
-    return
 }

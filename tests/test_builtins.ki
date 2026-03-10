@@ -41,7 +41,7 @@ let simple_prog: fn() -> Program = fn() -> Program {
 
     // bar(1)
     let fact3: Clause = make_fact(
-        Compound("bar", Cons(Num(1), Nil))
+        Compound("bar", Cons(Num(1_i64), Nil))
     )
     prog = add_clause(prog, fact3)
 
@@ -92,7 +92,7 @@ let test_true_after_binding: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: X = 5, true (using builtin = then true)
-    let unify_goal: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let unify_goal: Term = Compound("=", Cons(Var("X"), Cons(Num(5_i64), Nil)))
     let query: Goals = Cons(unify_goal, Cons(Atom("true"), Nil))
 
     let result: QueryResult = prove(prog, query)
@@ -100,7 +100,7 @@ let test_true_after_binding: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(5)), "X should be 5")
+            assert(term_equals(x_val, Num(5_i64)), "X should be 5")
         }
         _ => { assert(false, "X = 5, true should succeed") }
     }
@@ -244,7 +244,7 @@ let test_unify_var_with_number: fn() -> void = fn() -> void {
 
     // Query: X = 42
     let query: Goals = Cons(
-        Compound("=", Cons(Var("X"), Cons(Num(42), Nil))),
+        Compound("=", Cons(Var("X"), Cons(Num(42_i64), Nil))),
         Nil
     )
 
@@ -253,7 +253,7 @@ let test_unify_var_with_number: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(42)), "X should be 42")
+            assert(term_equals(x_val, Num(42_i64)), "X should be 42")
         }
         _ => { assert(false, "X = 42 should succeed") }
     }
@@ -287,8 +287,8 @@ let test_unify_compound_terms: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: f(X, 2) = f(1, Y)
-    let left: Term = Compound("f", Cons(Var("X"), Cons(Num(2), Nil)))
-    let right: Term = Compound("f", Cons(Num(1), Cons(Var("Y"), Nil)))
+    let left: Term = Compound("f", Cons(Var("X"), Cons(Num(2_i64), Nil)))
+    let right: Term = Compound("f", Cons(Num(1_i64), Cons(Var("Y"), Nil)))
     let query: Goals = Cons(
         Compound("=", Cons(left, Cons(right, Nil))),
         Nil
@@ -300,8 +300,8 @@ let test_unify_compound_terms: fn() -> void = fn() -> void {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
             let y_val: Term = apply(subst, Var("Y"))
-            assert(term_equals(x_val, Num(1)), "X should be 1")
-            assert(term_equals(y_val, Num(2)), "Y should be 2")
+            assert(term_equals(x_val, Num(1_i64)), "X should be 1")
+            assert(term_equals(y_val, Num(2_i64)), "Y should be 2")
         }
         _ => { assert(false, "f(X, 2) = f(1, Y) should succeed") }
     }
@@ -316,7 +316,7 @@ let test_unify_with_list: fn() -> void = fn() -> void {
     // [1, 2, 3] is Compound(".", [1, Compound(".", [2, Compound(".", [3, []])])])
 
     let left: Term = Compound(list_cons, Cons(Var("H"), Cons(Var("T"), Nil)))
-    let list123: Term = list_to_term(Cons(Num(1), Cons(Num(2), Cons(Num(3), Nil))))
+    let list123: Term = list_to_term(Cons(Num(1_i64), Cons(Num(2_i64), Cons(Num(3_i64), Nil))))
 
     let query: Goals = Cons(
         Compound("=", Cons(left, Cons(list123, Nil))),
@@ -328,10 +328,10 @@ let test_unify_with_list: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let h_val: Term = apply(subst, Var("H"))
-            assert(term_equals(h_val, Num(1)), "H should be 1")
+            assert(term_equals(h_val, Num(1_i64)), "H should be 1")
 
             let t_val: Term = apply(subst, Var("T"))
-            let expected_tail: Term = list_to_term(Cons(Num(2), Cons(Num(3), Nil)))
+            let expected_tail: Term = list_to_term(Cons(Num(2_i64), Cons(Num(3_i64), Nil)))
             assert(term_equals(t_val, expected_tail), "T should be [2, 3]")
         }
         _ => { assert(false, "[H | T] = [1, 2, 3] should succeed") }
@@ -363,7 +363,7 @@ let test_unify_chain: fn() -> void = fn() -> void {
     // Query: X = Y, Y = Z, Z = 42
     let g1: Term = Compound("=", Cons(Var("X"), Cons(Var("Y"), Nil)))
     let g2: Term = Compound("=", Cons(Var("Y"), Cons(Var("Z"), Nil)))
-    let g3: Term = Compound("=", Cons(Var("Z"), Cons(Num(42), Nil)))
+    let g3: Term = Compound("=", Cons(Var("Z"), Cons(Num(42_i64), Nil)))
 
     let query: Goals = Cons(g1, Cons(g2, Cons(g3, Nil)))
 
@@ -374,9 +374,9 @@ let test_unify_chain: fn() -> void = fn() -> void {
             let x_val: Term = apply(subst, Var("X"))
             let y_val: Term = apply(subst, Var("Y"))
             let z_val: Term = apply(subst, Var("Z"))
-            assert(term_equals(x_val, Num(42)), "X should be 42")
-            assert(term_equals(y_val, Num(42)), "Y should be 42")
-            assert(term_equals(z_val, Num(42)), "Z should be 42")
+            assert(term_equals(x_val, Num(42_i64)), "X should be 42")
+            assert(term_equals(y_val, Num(42_i64)), "Y should be 42")
+            assert(term_equals(z_val, Num(42_i64)), "Z should be 42")
         }
         _ => { assert(false, "X = Y, Y = Z, Z = 42 should succeed") }
     }
@@ -466,8 +466,8 @@ let test_not_unify_different_structures: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: f(1) \= f(2)
-    let left: Term = Compound("f", Cons(Num(1), Nil))
-    let right: Term = Compound("f", Cons(Num(2), Nil))
+    let left: Term = Compound("f", Cons(Num(1_i64), Nil))
+    let right: Term = Compound("f", Cons(Num(2_i64), Nil))
     let query: Goals = Cons(
         Compound("\\=", Cons(left, Cons(right, Nil))),
         Nil
@@ -487,8 +487,8 @@ let test_not_unify_preserves_substitution: fn() -> void = fn() -> void {
 
     // Query: X = 1, 1 \= 2
     // The X = 1 binding should still exist after \=
-    let g1: Term = Compound("=", Cons(Var("X"), Cons(Num(1), Nil)))
-    let g2: Term = Compound("\\=", Cons(Num(1), Cons(Num(2), Nil)))
+    let g1: Term = Compound("=", Cons(Var("X"), Cons(Num(1_i64), Nil)))
+    let g2: Term = Compound("\\=", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
 
     let query: Goals = Cons(g1, Cons(g2, Nil))
 
@@ -497,7 +497,7 @@ let test_not_unify_preserves_substitution: fn() -> void = fn() -> void {
     match result {
         Success(subst) => {
             let x_val: Term = apply(subst, Var("X"))
-            assert(term_equals(x_val, Num(1)), "X should still be 1")
+            assert(term_equals(x_val, Num(1_i64)), "X should still be 1")
         }
         _ => { assert(false, "X = 1, 1 \\= 2 should succeed") }
     }
@@ -641,7 +641,7 @@ let test_struct_equal_compounds: fn() -> void = fn() -> void {
     let prog: Program = empty_prog()
 
     // Query: f(1, 2) == f(1, 2)
-    let t: Term = Compound("f", Cons(Num(1), Cons(Num(2), Nil)))
+    let t: Term = Compound("f", Cons(Num(1_i64), Cons(Num(2_i64), Nil)))
     let query: Goals = Cons(
         Compound("==", Cons(t, Cons(t, Nil))),
         Nil
@@ -938,7 +938,7 @@ let test_builtin_result_is_error: fn() -> void = fn() -> void {
 // =============================================================================
 
 let test_try_builtin_unknown_predicate: fn() -> void = fn() -> void {
-    let goal: Term = Compound("unknown_predicate", Cons(Num(1), Nil))
+    let goal: Term = Compound("unknown_predicate", Cons(Num(1_i64), Nil))
     let result: BuiltinResult = try_builtin(goal, Nil, empty_subst())
 
     assert(is_not_builtin(result), "Unknown predicate should return BNotBuiltin")
@@ -962,7 +962,7 @@ let test_try_builtin_fail: fn() -> void = fn() -> void {
 }
 
 let test_try_builtin_unify: fn() -> void = fn() -> void {
-    let goal: Term = Compound("=", Cons(Var("X"), Cons(Num(5), Nil)))
+    let goal: Term = Compound("=", Cons(Var("X"), Cons(Num(5_i64), Nil)))
     let result: BuiltinResult = try_builtin(goal, Nil, empty_subst())
 
     assert(is_builtin_success(result), "= should return BSuccess")
@@ -974,9 +974,9 @@ let test_try_builtin_unify: fn() -> void = fn() -> void {
 // =============================================================================
 
 /// Get the length of a list.
-let list_length[T]: fn(List[T]) -> i64 = fn(lst: List[T]) -> i64 {
+let list_length: fn(List[Substitution]) -> i64 = fn(lst: List[Substitution]) -> i64 {
     var count: i64 = 0
-    var current: List[T] = lst
+    var current: List[Substitution] = lst
     loop {
         match current {
             Nil => { break }
