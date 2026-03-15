@@ -85,17 +85,17 @@ pub let location_from_position: fn(Position) -> ClauseLocation =
 /// Check if a location is known.
 pub let is_location_known: fn(ClauseLocation) -> bool =
     fn(loc: ClauseLocation) -> bool {
-        return loc.line > 0
+        return loc.line > 0_i64
     }
 
 /// Convert ClauseLocation to string for error messages.
 pub let clause_location_to_string: fn(ClauseLocation) -> string =
     fn(loc: ClauseLocation) -> string {
-        if loc.line == 0 {
+        if loc.line == 0_i64 {
             return "<unknown location>"
         }
         var result: string = "line " + int_to_string(loc.line)
-        if loc.column > 0 {
+        if loc.column > 0_i64 {
             result = result + ", column " + int_to_string(loc.column)
         }
         match loc.file_path {
@@ -275,7 +275,7 @@ pub let rename_variables: fn(Clause, i64) -> (Clause, i64) =
             body: new_body,
             location: cl.location  // Preserve the original location
         }
-        return (new_clause, counter + 1)
+        return (new_clause, counter + 1_i64)
     }
 
 // -----------------------------------------------------------------------------
@@ -338,7 +338,7 @@ let string_in_list: fn(string, List[string]) -> bool =
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -346,19 +346,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var value: i64 = n
     var is_negative: bool = false
 
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
 
     loop {
-        if value == 0 {
+        if value == 0_i64 {
             break
         }
-        let digit: i64 = value % 10
+        let digit: i64 = value % 10_i64
         let char: string = digit_to_char(digit)
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
 
     if is_negative {
@@ -371,16 +371,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }

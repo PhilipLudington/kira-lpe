@@ -27,23 +27,23 @@ pub let parse_error_to_string: fn(ParseError) -> string = fn(err: ParseError) ->
     match err {
         UnexpectedToken { found: f, expected: e, position: pos } => {
             return "Unexpected token " + token_to_string(f) + ", expected " + e +
-                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+                   " at line " + parser_int_to_string(pos.line) + ", column " + parser_int_to_string(pos.column)
         }
         UnexpectedEOF { expected: e, position: pos } => {
             return "Unexpected end of input, expected " + e +
-                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+                   " at line " + parser_int_to_string(pos.line) + ", column " + parser_int_to_string(pos.column)
         }
         InvalidListSyntax { message: m, position: pos } => {
             return "Invalid list syntax: " + m +
-                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+                   " at line " + parser_int_to_string(pos.line) + ", column " + parser_int_to_string(pos.column)
         }
         InvalidClauseSyntax { message: m, position: pos } => {
             return "Invalid clause syntax: " + m +
-                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+                   " at line " + parser_int_to_string(pos.line) + ", column " + parser_int_to_string(pos.column)
         }
         InvalidOperatorUsage { op: o, message: m, position: pos } => {
             return "Invalid use of operator '" + o + "': " + m +
-                   " at line " + int_to_string(pos.line) + ", column " + int_to_string(pos.column)
+                   " at line " + parser_int_to_string(pos.line) + ", column " + parser_int_to_string(pos.column)
         }
         LexerError(lex_err) => {
             return "Lexer error: " + lex_error_to_string(lex_err)
@@ -64,9 +64,10 @@ type ParserState = {
 /// Create initial parser state from tokens.
 let make_parser_state: fn(List[LocatedToken]) -> ParserState =
     fn(tokens: List[LocatedToken]) -> ParserState {
-        let pos: Position = match tokens {
-            Cons(t, _) => { t.position }
-            Nil => { Position { line: 1, column: 1, offset: 0 } }
+        var pos: Position = Position { line: 1_i64, column: 1_i64, offset: 0_i64 }
+        match tokens {
+            Cons(t, _) => { pos = t.position }
+            Nil => { }
         }
         return ParserState { tokens: tokens, position: pos }
     }
@@ -81,12 +82,13 @@ let current_token: fn(ParserState) -> Option[LocatedToken] =
     }
 
 /// Advance parser state by one token.
-let advance: fn(ParserState) -> ParserState = fn(state: ParserState) -> ParserState {
+let parser_advance: fn(ParserState) -> ParserState = fn(state: ParserState) -> ParserState {
     match state.tokens {
         Cons(_, rest) => {
-            let new_pos: Position = match rest {
-                Cons(t, _) => { t.position }
-                Nil => { state.position }
+            var new_pos: Position = state.position
+            match rest {
+                Cons(t, _) => { new_pos = t.position }
+                Nil => { }
             }
             return ParserState { tokens: rest, position: new_pos }
         }
@@ -173,7 +175,7 @@ pub let parse_query_string: fn(string) -> Result[List[Term], ParseError] =
                     Some(t) => {
                         match t.token {
                             TokQuery => {
-                                let state2: ParserState = advance(state)
+                                let state2: ParserState = parser_advance(state)
                                 let result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state2)
                                 match result {
                                     Err(e) => { return Err(e) }
@@ -253,17 +255,17 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                 match tok {
                     TokVar(name) => {
                         // Variable
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         return Ok((state2, Var(name)))
                     }
                     TokNum(n) => {
                         // Number
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         return Ok((state2, Num(n)))
                     }
                     TokAtom(name) => {
                         // Atom or compound term
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         // Check if followed by '(' for compound term
                         match current_token(state2) {
                             Some(next) => {
@@ -287,7 +289,7 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                     TokString(s) => {
                         // String becomes a list of character codes (simplified: just atom)
                         // For now, treat as an atom
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         return Ok((state2, Atom(s)))
                     }
                     TokLBracket => {
@@ -296,7 +298,7 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                     }
                     TokLParen => {
                         // Parenthesized expression
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         let inner_result: Result[(ParserState, Term), ParseError] = parse_term(state2)
                         match inner_result {
                             Err(e) => { return Err(e) }
@@ -307,7 +309,7 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                                     Some(close_tok) => {
                                         match close_tok.token {
                                             TokRParen => {
-                                                let state4: ParserState = advance(state3)
+                                                let state4: ParserState = parser_advance(state3)
                                                 return Ok((state4, inner_pair.1))
                                             }
                                             _ => {
@@ -331,13 +333,13 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                     }
                     TokCut => {
                         // Cut is represented as an atom
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         return Ok((state2, Atom("!")))
                     }
                     TokOp(op) => {
                         // Prefix operator (like unary minus)
                         if op == "-" {
-                            let state2: ParserState = advance(state)
+                            let state2: ParserState = parser_advance(state)
                             let operand_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state2)
                             match operand_result {
                                 Err(e) => { return Err(e) }
@@ -357,13 +359,13 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                             }
                         } else if op == "\\" {
                             // Negation as failure prefix: \+ Goal
-                            let state2: ParserState = advance(state)
+                            let state2: ParserState = parser_advance(state)
                             match current_token(state2) {
                                 Some(next_tok) => {
                                     match next_tok.token {
                                         TokOp(next_op) => {
                                             if next_op == "+" {
-                                                let state3: ParserState = advance(state2)
+                                                let state3: ParserState = parser_advance(state2)
                                                 let goal_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state3)
                                                 match goal_result {
                                                     Err(e) => { return Err(e) }
@@ -406,13 +408,13 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                     }
                     TokLBrace => {
                         // Curly braces: {Term} becomes {}(Term)
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         // Check for empty braces
                         match current_token(state2) {
                             Some(next) => {
                                 match next.token {
                                     TokRBrace => {
-                                        let state3: ParserState = advance(state2)
+                                        let state3: ParserState = parser_advance(state2)
                                         return Ok((state3, Atom("{}")))
                                     }
                                     _ => {
@@ -425,7 +427,7 @@ let parse_primary_term: fn(ParserState) -> Result[(ParserState, Term), ParseErro
                                                     Some(close_tok) => {
                                                         match close_tok.token {
                                                             TokRBrace => {
-                                                                let state4: ParserState = advance(state3)
+                                                                let state4: ParserState = parser_advance(state3)
                                                                 let braced: Term = Compound("{}", Cons(inner_pair.1, Nil))
                                                                 return Ok((state4, braced))
                                                             }
@@ -481,11 +483,11 @@ let parse_infix_operators: fn(ParserState, Term) -> Result[(ParserState, Term), 
                     TokOp(op) => {
                         // Binary operator
                         let prec: i64 = operator_precedence(op)
-                        if prec == 0 {
+                        if prec == 0_i64 {
                             // Unknown operator - treat as non-operator
                             return Ok((state, left))
                         }
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         let right_result: Result[(ParserState, Term), ParseError] = parse_primary_term(state2)
                         match right_result {
                             Err(e) => { return Err(e) }
@@ -554,7 +556,7 @@ let operator_precedence: fn(string) -> i64 = fn(op: string) -> i64 {
 let parse_compound: fn(ParserState, string) -> Result[(ParserState, Term), ParseError] =
     fn(state: ParserState, functor: string) -> Result[(ParserState, Term), ParseError] {
         // State should be pointing at '('
-        let state2: ParserState = advance(state)  // consume '('
+        let state2: ParserState = parser_advance(state)  // consume '('
 
         // Check for empty argument list (shouldn't happen in valid Prolog, but handle it)
         match current_token(state2) {
@@ -562,7 +564,7 @@ let parse_compound: fn(ParserState, string) -> Result[(ParserState, Term), Parse
                 match t.token {
                     TokRParen => {
                         // Empty args: functor()
-                        let state3: ParserState = advance(state2)
+                        let state3: ParserState = parser_advance(state2)
                         return Ok((state3, Compound(functor, Nil)))
                     }
                     _ => {
@@ -577,7 +579,7 @@ let parse_compound: fn(ParserState, string) -> Result[(ParserState, Term), Parse
                                     Some(close_tok) => {
                                         match close_tok.token {
                                             TokRParen => {
-                                                let state4: ParserState = advance(state3)
+                                                let state4: ParserState = parser_advance(state3)
                                                 return Ok((state4, Compound(functor, args_pair.1)))
                                             }
                                             _ => {
@@ -625,7 +627,7 @@ let parse_arg_list: fn(ParserState) -> Result[(ParserState, List[Term]), ParseEr
                         match t.token {
                             TokComma => {
                                 // More arguments
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let rest_result: Result[(ParserState, List[Term]), ParseError] = parse_arg_list(state3)
                                 match rest_result {
                                     Err(e) => { return Err(e) }
@@ -656,7 +658,7 @@ let parse_arg_list: fn(ParserState) -> Result[(ParserState, List[Term]), ParseEr
 let parse_list: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
     fn(state: ParserState) -> Result[(ParserState, Term), ParseError] {
         // State should be at '['
-        let state2: ParserState = advance(state)  // consume '['
+        let state2: ParserState = parser_advance(state)  // consume '['
 
         // Check for empty list
         match current_token(state2) {
@@ -664,7 +666,7 @@ let parse_list: fn(ParserState) -> Result[(ParserState, Term), ParseError] =
                 match t.token {
                     TokRBracket => {
                         // Empty list: []
-                        let state3: ParserState = advance(state2)
+                        let state3: ParserState = parser_advance(state2)
                         return Ok((state3, Atom(empty_list_atom)))
                     }
                     _ => {
@@ -698,13 +700,13 @@ let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseErr
                         match t.token {
                             TokRBracket => {
                                 // Single element list: [a]
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let list_term: Term = cons(first_elem, Atom(empty_list_atom))
                                 return Ok((state3, list_term))
                             }
                             TokComma => {
                                 // More elements: [a, ...]
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let rest_result: Result[(ParserState, Term), ParseError] = parse_list_elements(state3)
                                 match rest_result {
                                     Err(e) => { return Err(e) }
@@ -716,7 +718,7 @@ let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseErr
                             }
                             TokPipe => {
                                 // Tail: [a | T]
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let tail_result: Result[(ParserState, Term), ParseError] = parse_term(state3)
                                 match tail_result {
                                     Err(e) => { return Err(e) }
@@ -727,7 +729,7 @@ let parse_list_elements: fn(ParserState) -> Result[(ParserState, Term), ParseErr
                                             Some(close_tok) => {
                                                 match close_tok.token {
                                                     TokRBracket => {
-                                                        let state5: ParserState = advance(state4)
+                                                        let state5: ParserState = parser_advance(state4)
                                                         let list_term: Term = cons(first_elem, tail_pair.1)
                                                         return Ok((state5, list_term))
                                                     }
@@ -796,7 +798,7 @@ let parse_dcg_body: fn(ParserState) -> Result[(ParserState, List[DcgGoal]), Pars
                         match t.token {
                             TokComma => {
                                 // More goals: A, B, C
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let rest_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state3)
                                 match rest_result {
                                     Err(e) => { return Err(e) }
@@ -808,7 +810,7 @@ let parse_dcg_body: fn(ParserState) -> Result[(ParserState, List[DcgGoal]), Pars
                             TokSemicolon => {
                                 // Disjunction: we handle this by wrapping in a special form
                                 // For now, parse the rest and create disjunction
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let right_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state3)
                                 match right_result {
                                     Err(e) => { return Err(e) }
@@ -860,14 +862,14 @@ let parse_dcg_goal: fn(ParserState) -> Result[(ParserState, DcgGoal), ParseError
                     }
                     TokLBrace => {
                         // Braced goal: {Goal}
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         // Check for empty braces
                         match current_token(state2) {
                             Some(next) => {
                                 match next.token {
                                     TokRBrace => {
                                         // Empty braces: {} - succeeds without consuming
-                                        let state3: ParserState = advance(state2)
+                                        let state3: ParserState = parser_advance(state2)
                                         return Ok((state3, DcgBraced(Atom("true"))))
                                     }
                                     _ => {
@@ -881,7 +883,7 @@ let parse_dcg_goal: fn(ParserState) -> Result[(ParserState, DcgGoal), ParseError
                                                     Some(close_tok) => {
                                                         match close_tok.token {
                                                             TokRBrace => {
-                                                                let state4: ParserState = advance(state3)
+                                                                let state4: ParserState = parser_advance(state3)
                                                                 return Ok((state4, DcgBraced(inner_pair.1)))
                                                             }
                                                             _ => {
@@ -915,7 +917,7 @@ let parse_dcg_goal: fn(ParserState) -> Result[(ParserState, DcgGoal), ParseError
                     }
                     TokLParen => {
                         // Parenthesized DCG body for grouping (e.g., in disjunction)
-                        let state2: ParserState = advance(state)
+                        let state2: ParserState = parser_advance(state)
                         let inner_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state2)
                         match inner_result {
                             Err(e) => { return Err(e) }
@@ -925,7 +927,7 @@ let parse_dcg_goal: fn(ParserState) -> Result[(ParserState, DcgGoal), ParseError
                                     Some(close_tok) => {
                                         match close_tok.token {
                                             TokRParen => {
-                                                let state4: ParserState = advance(state3)
+                                                let state4: ParserState = parser_advance(state3)
                                                 // For parenthesized goals, we need to represent them
                                                 // If there's only one goal, return it directly
                                                 // Otherwise, we'll need to handle it specially
@@ -1057,7 +1059,7 @@ let transform_dcg_rule: fn(Term, List[DcgGoal], ClauseLocation) -> Clause =
         let new_head: Term = add_dcg_args(head, s0, s_final)
 
         // Transform the body, threading the state variables
-        let transform_result: (List[Term], Term) = transform_dcg_goals(body, s0, 1)
+        let transform_result: (List[Term], Term) = transform_dcg_goals(body, s0, 1_i64)
         let transformed_body: List[Term] = transform_result.0
         let final_state_var: Term = transform_result.1
 
@@ -1142,13 +1144,13 @@ let transform_dcg_goal: fn(DcgGoal, Term, i64) -> (List[Term], Term, i64) =
                 let out_state: Term = make_state_var(counter)
                 let list_with_tail: Term = terms_to_list_with_tail(terms, out_state)
                 let unify: Term = Compound("=", Cons(in_state, Cons(list_with_tail, Nil)))
-                return (Cons(unify, Nil), out_state, counter + 1)
+                return (Cons(unify, Nil), out_state, counter + 1_i64)
             }
             DcgNonTerminal(t) => {
                 // Non-terminal foo(X) becomes foo(X, S0, S1)
                 let out_state: Term = make_state_var(counter)
                 let transformed: Term = add_dcg_args(t, in_state, out_state)
-                return (Cons(transformed, Nil), out_state, counter + 1)
+                return (Cons(transformed, Nil), out_state, counter + 1_i64)
             }
             DcgBraced(t) => {
                 // Braced goal {Goal} is executed directly without consuming input
@@ -1162,7 +1164,7 @@ let transform_dcg_goal: fn(DcgGoal, Term, i64) -> (List[Term], Term, i64) =
                                     let disj: Term = transform_dcg_disjunction(left, right, in_state, counter)
                                     // Disjunction handles its own threading
                                     let out_state: Term = make_state_var(counter)
-                                    return (Cons(disj, Nil), out_state, counter + 1)
+                                    return (Cons(disj, Nil), out_state, counter + 1_i64)
                                 }
                                 _ => {
                                     // Malformed, just pass through
@@ -1189,10 +1191,10 @@ let transform_dcg_disjunction: fn(Term, Term, Term, i64) -> Term =
         let out_state: Term = make_state_var(counter)
 
         // Transform left branch
-        let left_transformed: Term = transform_dcg_embedded(left, in_state, out_state, counter + 1)
+        let left_transformed: Term = transform_dcg_embedded(left, in_state, out_state, counter + 1_i64)
 
         // Transform right branch
-        let right_transformed: Term = transform_dcg_embedded(right, in_state, out_state, counter + 100)
+        let right_transformed: Term = transform_dcg_embedded(right, in_state, out_state, counter + 100_i64)
 
         return Compound(";", Cons(left_transformed, Cons(right_transformed, Nil)))
     }
@@ -1235,8 +1237,8 @@ let transform_dcg_embedded: fn(Term, Term, Term, i64) -> Term =
                     match args {
                         Cons(left, Cons(right, Nil)) => {
                             let mid_state: Term = make_state_var(counter)
-                            let left_t: Term = transform_dcg_embedded(left, in_state, mid_state, counter + 1)
-                            let right_t: Term = transform_dcg_embedded(right, mid_state, out_state, counter + 50)
+                            let left_t: Term = transform_dcg_embedded(left, in_state, mid_state, counter + 1_i64)
+                            let right_t: Term = transform_dcg_embedded(right, mid_state, out_state, counter + 50_i64)
                             return Compound(",", Cons(left_t, Cons(right_t, Nil)))
                         }
                         _ => { return t }
@@ -1255,7 +1257,7 @@ let transform_dcg_embedded: fn(Term, Term, Term, i64) -> Term =
 
 /// Create a state variable with the given index.
 let make_state_var: fn(i64) -> Term = fn(n: i64) -> Term {
-    return Var("_S" + int_to_string(n))
+    return Var("_S" + parser_int_to_string(n))
 }
 
 /// Convert a list of terms to a list term with a tail variable.
@@ -1349,12 +1351,12 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                         match t.token {
                             TokDot => {
                                 // Fact: head.
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 return Ok((state3, make_fact_at(head, loc)))
                             }
                             TokImplies => {
                                 // Rule: head :- body.
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let body_result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state3)
                                 match body_result {
                                     Err(e) => { return Err(e) }
@@ -1365,7 +1367,7 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                                             Some(dot_tok) => {
                                                 match dot_tok.token {
                                                     TokDot => {
-                                                        let state5: ParserState = advance(state4)
+                                                        let state5: ParserState = parser_advance(state4)
                                                         return Ok((state5, make_rule_at(head, body_pair.1, loc)))
                                                     }
                                                     _ => {
@@ -1389,7 +1391,7 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                             }
                             TokArrow => {
                                 // DCG rule: head --> body.
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let dcg_result: Result[(ParserState, List[DcgGoal]), ParseError] = parse_dcg_body(state3)
                                 match dcg_result {
                                     Err(e) => { return Err(e) }
@@ -1400,7 +1402,7 @@ let parse_clause: fn(ParserState) -> Result[(ParserState, Clause), ParseError] =
                                             Some(dot_tok) => {
                                                 match dot_tok.token {
                                                     TokDot => {
-                                                        let state5: ParserState = advance(state4)
+                                                        let state5: ParserState = parser_advance(state4)
                                                         let transformed: Clause = transform_dcg_rule(head, dcg_pair.1, loc)
                                                         return Ok((state5, transformed))
                                                     }
@@ -1462,7 +1464,7 @@ let parse_goals: fn(ParserState) -> Result[(ParserState, List[Term]), ParseError
                         match t.token {
                             TokComma => {
                                 // More goals
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let rest_result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state3)
                                 match rest_result {
                                     Err(e) => { return Err(e) }
@@ -1473,7 +1475,7 @@ let parse_goals: fn(ParserState) -> Result[(ParserState, List[Term]), ParseError
                             }
                             TokSemicolon => {
                                 // Disjunction: (A ; B) becomes ;(A, B)
-                                let state3: ParserState = advance(state2)
+                                let state3: ParserState = parser_advance(state2)
                                 let right_result: Result[(ParserState, List[Term]), ParseError] = parse_goals(state3)
                                 match right_result {
                                     Err(e) => { return Err(e) }
@@ -1551,8 +1553,8 @@ let cons: fn(Term, Term) -> Term = fn(head: Term, tail: Term) -> Term {
 // -----------------------------------------------------------------------------
 
 /// Convert i64 to string.
-let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+let parser_int_to_string: fn(i64) -> string = fn(n: i64) -> string {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -1560,19 +1562,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var value: i64 = n
     var is_negative: bool = false
 
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
 
     loop {
-        if value == 0 {
+        if value == 0_i64 {
             break
         }
-        let digit: i64 = value % 10
-        let char: string = digit_to_char(digit)
+        let digit: i64 = value % 10_i64
+        let char: string = parser_digit_to_char(digit)
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
 
     if is_negative {
@@ -1583,18 +1585,18 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 }
 
 /// Convert digit (0-9) to character string.
-let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
+let parser_digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }

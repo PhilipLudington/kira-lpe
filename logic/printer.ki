@@ -59,7 +59,7 @@ let operator_precedence: fn(string) -> i64 = fn(op: string) -> i64 {
 
 /// Check if a string is a known binary operator.
 let is_binary_operator: fn(string) -> bool = fn(op: string) -> bool {
-    return operator_precedence(op) > 0
+    return operator_precedence(op) > 0_i64
 }
 
 // -----------------------------------------------------------------------------
@@ -71,7 +71,7 @@ let is_binary_operator: fn(string) -> bool = fn(op: string) -> bool {
 /// - Binary operators use infix syntax: X + Y
 /// - Other compounds use functor(args) notation
 pub let term_to_string: fn(Term) -> string = fn(t: Term) -> string {
-    return term_to_string_prec(t, 0)
+    return term_to_string_prec(t, 0_i64)
 }
 
 /// Convert a term to string with precedence context for proper parenthesization.
@@ -98,7 +98,7 @@ let term_to_string_prec: fn(Term, i64) -> string = fn(t: Term, parent_prec: i64)
             match args {
                 Cons(left, Cons(right, Nil)) => {
                     let prec: i64 = operator_precedence(functor)
-                    if prec > 0 {
+                    if prec > 0_i64 {
                         return binary_op_to_string(functor, left, right, prec, parent_prec)
                     }
                 }
@@ -136,7 +136,7 @@ let binary_op_to_string: fn(string, Term, Term, i64, i64) -> string =
 
         // Parenthesize the whole expression if parent binds tighter (lower number)
         // parent_prec of 0 means top-level (no parens needed)
-        if parent_prec > 0 and op_prec > parent_prec {
+        if parent_prec > 0_i64 and op_prec > parent_prec {
             return "(" + result + ")"
         }
         return result
@@ -144,11 +144,11 @@ let binary_op_to_string: fn(string, Term, Term, i64, i64) -> string =
 
 /// Format a unary minus expression.
 let unary_minus_to_string: fn(Term, i64) -> string = fn(arg: Term, parent_prec: i64) -> string {
-    let arg_str: string = term_to_string_prec(arg, 200)  // Tight binding for unary minus
+    let arg_str: string = term_to_string_prec(arg, 200_i64)  // Tight binding for unary minus
     let result: string = "-" + arg_str
 
     // Parenthesize if in a tighter context
-    if parent_prec > 0 and parent_prec < 200 {
+    if parent_prec > 0_i64 and parent_prec < 200_i64 {
         return "(" + result + ")"
     }
     return result
@@ -232,7 +232,7 @@ let list_term_to_string: fn(Term) -> string = fn(t: Term) -> string {
     if is_proper_list {
         return "[" + elements_str + "]"
     } else {
-        if string_list_length(elements) > 0 {
+        if string_list_length(elements) > 0_i64 {
             return "[" + elements_str + " | " + tail_str + "]"
         } else {
             return "[" + tail_str + "]"
@@ -351,14 +351,14 @@ let is_user_variable: fn(string) -> bool = fn(name: string) -> bool {
     // Check if the name ends with _<digits>
     // This is a simplified check - looking for underscore followed by digits at end
     let len: i64 = string_length(name)
-    if len < 3 {
+    if len < 3_i64 {
         // Too short to have _N suffix
         return true
     }
 
     // Find the last underscore position
-    var last_underscore: i64 = -1
-    var i: i64 = 0
+    var last_underscore: i64 = -1_i64
+    var i: i64 = 0_i64
     loop {
         if i >= len {
             break
@@ -366,21 +366,21 @@ let is_user_variable: fn(string) -> bool = fn(name: string) -> bool {
         if char_at(name, i) == "_" {
             last_underscore = i
         }
-        i = i + 1
+        i = i + 1_i64
     }
 
-    if last_underscore < 0 {
+    if last_underscore < 0_i64 {
         // No underscore, definitely a user variable
         return true
     }
 
-    if last_underscore == len - 1 {
+    if last_underscore == len - 1_i64 {
         // Underscore at end with nothing after, could be anonymous-style
         return true
     }
 
     // Check if everything after the underscore is digits
-    var j: i64 = last_underscore + 1
+    var j: i64 = last_underscore + 1_i64
     loop {
         if j >= len {
             break
@@ -390,7 +390,7 @@ let is_user_variable: fn(string) -> bool = fn(name: string) -> bool {
             // Non-digit after underscore, this is a user variable
             return true
         }
-        j = j + 1
+        j = j + 1_i64
     }
 
     // All chars after underscore are digits - this is a renamed variable
@@ -455,7 +455,7 @@ pub let format_query_bindings: fn(Substitution, List[string]) -> List[string] =
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -463,19 +463,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var value: i64 = n
     var is_negative: bool = false
 
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
 
     loop {
-        if value == 0 {
+        if value == 0_i64 {
             break
         }
-        let digit: i64 = value % 10
+        let digit: i64 = value % 10_i64
         let char: string = digit_to_char(digit)
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
 
     if is_negative {
@@ -488,16 +488,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }
@@ -516,21 +516,21 @@ let is_digit_char: fn(string) -> bool = fn(c: string) -> bool {
 
 /// Get string length.
 let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
-    var count: i64 = 0
-    var i: i64 = 0
+    var count: i64 = 0_i64
+    var i: i64 = 0_i64
     loop {
         if i >= std.string.length(s) {
             break
         }
-        count = count + 1
-        i = i + 1
+        count = count + 1_i64
+        i = i + 1_i64
     }
     return std.string.length(s)
 }
 
 /// Get character at position in string (as single-char string).
 let char_at: fn(string, i64) -> string = fn(s: string, index: i64) -> string {
-    match std.string.substring(s, index, index + 1) {
+    match std.string.substring(s, index, index + 1_i64) {
         Some(result) => { return result }
         None => { return "" }
     }
@@ -565,13 +565,13 @@ let join_strings: fn(List[string], string) -> string =
 
 /// Get the length of a string list.
 let string_list_length: fn(List[string]) -> i64 = fn(lst: List[string]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[string] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, t) => {
-                count = count + 1
+                count = count + 1_i64
                 current = t
             }
         }

@@ -334,10 +334,10 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                 // Need both Name and Arity to be bound
                 match (name_walked, arity_walked) {
                     (Atom(name), Num(arity)) => {
-                        if arity < 0 {
+                        if arity < 0_i64 {
                             return BError("functor/3: arity must be non-negative")
                         }
-                        if arity == 0 {
+                        if arity == 0_i64 {
                             // Construct an atom
                             match unify(term_arg, Atom(name), subst) {
                                 Some(new_subst) => {
@@ -352,7 +352,7 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                             }
                         } else {
                             // Construct a compound term with fresh variables
-                            let fresh_args: List[Term] = make_fresh_vars(arity, 0)
+                            let fresh_args: List[Term] = make_fresh_vars(arity, 0_i64)
                             let new_term: Term = Compound(name, fresh_args)
                             match unify(term_arg, new_term, subst) {
                                 Some(new_subst) => {
@@ -368,7 +368,7 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                         }
                     }
                     (Num(n), Num(arity)) => {
-                        if arity != 0 {
+                        if arity != 0_i64 {
                             return BError("functor/3: numbers have arity 0")
                         }
                         match unify(term_arg, Num(n), subst) {
@@ -400,7 +400,7 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                 // Unify Name with the atom, Arity with 0
                 match unify(name_arg, Atom(name), subst) {
                     Some(subst1) => {
-                        match unify(arity_arg, Num(0), subst1) {
+                        match unify(arity_arg, Num(0_i64), subst1) {
                             Some(subst2) => {
                                 return BSuccess(rest_goals, subst2)
                             }
@@ -426,7 +426,7 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
                 // Unify Name with the number, Arity with 0
                 match unify(name_arg, Num(n), subst) {
                     Some(subst1) => {
-                        match unify(arity_arg, Num(0), subst1) {
+                        match unify(arity_arg, Num(0_i64), subst1) {
                             Some(subst2) => {
                                 return BSuccess(rest_goals, subst2)
                             }
@@ -477,11 +477,11 @@ let builtin_functor: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult 
 
 /// Create a list of N fresh variables with names like _G0, _G1, etc.
 let make_fresh_vars: fn(i64, i64) -> List[Term] = fn(count: i64, start: i64) -> List[Term] {
-    if count <= 0 {
+    if count <= 0_i64 {
         return Nil
     }
     let var_name: string = "_G" + int_to_string(start)
-    return Cons(Var(var_name), make_fresh_vars(count - 1, start + 1))
+    return Cons(Var(var_name), make_fresh_vars(count - 1_i64, start + 1_i64))
 }
 
 /// arg/3 - Get the Nth argument of a compound term (1-indexed).
@@ -504,7 +504,7 @@ let builtin_arg: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
 
         match n_walked {
             Num(n) => {
-                if n < 1 {
+                if n < 1_i64 {
                     return BFailure
                 }
                 match term_walked {
@@ -548,7 +548,7 @@ let builtin_arg: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult =
 /// Get the Nth element of a term list (1-indexed).
 let nth_element: fn(List[Term], i64) -> Option[Term] = fn(lst: List[Term], n: i64) -> Option[Term] {
     var current: List[Term] = lst
-    var idx: i64 = 1
+    var idx: i64 = 1_i64
     loop {
         match current {
             Nil => {
@@ -558,7 +558,7 @@ let nth_element: fn(List[Term], i64) -> Option[Term] = fn(lst: List[Term], n: i6
                 if idx == n {
                     return Some(head)
                 }
-                idx = idx + 1
+                idx = idx + 1_i64
                 current = tail
             }
         }
@@ -741,7 +741,7 @@ let builtin_copy_term: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
         let term_to_copy: Term = apply(subst, original)
 
         // Copy the term with fresh variables
-        let (copied, _): (Term, VarMapping) = copy_term_impl(term_to_copy, Nil, 0)
+        let (copied, _): (Term, VarMapping) = copy_term_impl(term_to_copy, Nil, 0_i64)
 
         // Unify the copy with the second argument
         match unify(copy_arg, copied, subst) {
@@ -938,13 +938,13 @@ let builtin_disjunction: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 
 /// Get the length of a term list.
 let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, t) => {
-                count = count + 1
+                count = count + 1_i64
                 current = t
             }
         }
@@ -954,13 +954,13 @@ let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
 
 /// Get the length of a var mapping list.
 let mapping_length: fn(VarMapping) -> i64 = fn(lst: VarMapping) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: VarMapping = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, t) => {
-                count = count + 1
+                count = count + 1_i64
                 current = t
             }
         }
@@ -970,7 +970,7 @@ let mapping_length: fn(VarMapping) -> i64 = fn(lst: VarMapping) -> i64 {
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -978,19 +978,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var value: i64 = n
     var is_negative: bool = false
 
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
 
     loop {
-        if value == 0 {
+        if value == 0_i64 {
             break
         }
-        let digit: i64 = value % 10
+        let digit: i64 = value % 10_i64
         let char: string = digit_to_char(digit)
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
 
     if is_negative {
@@ -1003,16 +1003,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }

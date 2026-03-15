@@ -21,7 +21,7 @@ let count_clauses: fn(Program) -> i64 = fn(prog: Program) -> i64 {
 
 /// Get length of a List[Clause].
 let clause_list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Clause] = lst
     loop {
         match current {
@@ -37,7 +37,7 @@ let clause_list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
 
 /// Get length of a List[Term].
 let term_list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {
@@ -267,7 +267,7 @@ let contains_substring: fn(string, string) -> bool = fn(s: string, sub: string) 
         return true
     }
 
-    var i: i64 = 0
+    var i: i64 = 0_i64
     loop {
         if i > s_len - sub_len {
             return false
@@ -282,7 +282,7 @@ let contains_substring: fn(string, string) -> bool = fn(s: string, sub: string) 
 /// Check if substring matches at position.
 let substring_matches: fn(string, string, i64) -> bool = fn(s: string, sub: string, pos: i64) -> bool {
     let sub_len: i64 = string_length(sub)
-    var i: i64 = 0
+    var i: i64 = 0_i64
 
     loop {
         if i >= sub_len {
@@ -335,13 +335,13 @@ effect fn test_load_family_file() -> IO[void] {
             shadow let clause_count: i64 = count_clauses(prog)
             if clause_count != 8 {
                 std.io.println("FAIL: Expected 8 clauses, got " + int_to_string(clause_count))
-            } else if not has_predicate(prog, "parent", 2) {
+            } else if not has_predicate(prog, "parent", 2_i64) {
                 // Should have parent/2 predicate
                 std.io.println("FAIL: Missing parent/2 predicate")
-            } else if not has_predicate(prog, "grandparent", 2) {
+            } else if not has_predicate(prog, "grandparent", 2_i64) {
                 // Should have grandparent/2 predicate
                 std.io.println("FAIL: Missing grandparent/2 predicate")
-            } else if not has_predicate(prog, "ancestor", 2) {
+            } else if not has_predicate(prog, "ancestor", 2_i64) {
                 // Should have ancestor/2 predicate
                 std.io.println("FAIL: Missing ancestor/2 predicate")
             } else {

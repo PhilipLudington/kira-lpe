@@ -428,7 +428,7 @@ let var_in_list: fn(string, List[string]) -> bool =
 
 let count_var_occurrences: fn(string, List[string]) -> i64 =
     fn(v: string, lst: List[string]) -> i64 {
-        var count: i64 = 0
+        var count: i64 = 0_i64
         var current: List[string] = lst
         loop {
             match current {

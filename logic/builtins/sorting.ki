@@ -89,7 +89,7 @@ pub let compare_terms: fn(Term, Term) -> i64 = fn(t1: Term, t2: Term) -> i64 {
             }
             // Same arity, compare functor names
             let functor_cmp: i64 = compare_strings(f1, f2)
-            if functor_cmp != 0 {
+            if functor_cmp != 0_i64 {
                 return functor_cmp
             }
             // Same functor, compare arguments
@@ -113,7 +113,7 @@ let compare_term_lists: fn(List[Term], List[Term]) -> i64 =
             }
             (Cons(h1, t1), Cons(h2, t2)) => {
                 let cmp: i64 = compare_terms(h1, h2)
-                if cmp != 0 {
+                if cmp != 0_i64 {
                     return cmp
                 }
                 return compare_term_lists(t1, t2)
@@ -136,13 +136,13 @@ let compare_strings: fn(string, string) -> i64 = fn(s1: string, s2: string) -> i
 
 /// Get length of a Kira list.
 let kira_list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, t) => {
-                count = count + 1
+                count = count + 1_i64
                 current = t
             }
         }
@@ -157,12 +157,12 @@ let kira_list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
 /// Merge sort a list of terms using standard term ordering.
 pub let merge_sort_terms: fn(List[Term]) -> List[Term] = fn(lst: List[Term]) -> List[Term] {
     let len: i64 = kira_list_length(lst)
-    if len <= 1 {
+    if len <= 1_i64 {
         return lst
     }
 
     // Split into two halves
-    let mid: i64 = len / 2
+    let mid: i64 = len / 2_i64
     let (left, right): (List[Term], List[Term]) = split_at(lst, mid)
 
     // Recursively sort both halves
@@ -176,7 +176,7 @@ pub let merge_sort_terms: fn(List[Term]) -> List[Term] = fn(lst: List[Term]) -> 
 /// Split a list at a given index.
 let split_at: fn(List[Term], i64) -> (List[Term], List[Term]) =
     fn(lst: List[Term], n: i64) -> (List[Term], List[Term]) {
-        if n <= 0 {
+        if n <= 0_i64 {
             return (Nil, lst)
         }
         match lst {
@@ -184,7 +184,7 @@ let split_at: fn(List[Term], i64) -> (List[Term], List[Term]) =
                 return (Nil, Nil)
             }
             Cons(h, t) => {
-                let (left, right): (List[Term], List[Term]) = split_at(t, n - 1)
+                let (left, right): (List[Term], List[Term]) = split_at(t, n - 1_i64)
                 return (Cons(h, left), right)
             }
         }
@@ -201,7 +201,7 @@ let merge_terms: fn(List[Term], List[Term]) -> List[Term] =
                 return left
             }
             (Cons(h1, t1), Cons(h2, t2)) => {
-                if compare_terms(h1, h2) <= 0 {
+                if compare_terms(h1, h2) <= 0_i64 {
                     return Cons(h1, merge_terms(t1, right))
                 } else {
                     return Cons(h2, merge_terms(left, t2))

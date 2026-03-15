@@ -406,7 +406,7 @@ let skip_whitespace_and_comments: fn(LexerState) -> LexerState =
             } else if c == "%" {
                 // Line comment - skip to end of line
                 s = skip_line_comment(s)
-            } else if c == "/" and s.pos + 1 < string_length(s.input) and char_at(s.input, s.pos + 1) == "*" {
+            } else if c == "/" and s.pos + 1_i64 < string_length(s.input) and char_at(s.input, s.pos + 1_i64) == "*" {
                 // Block comment
                 s = skip_block_comment(s)
             } else {
@@ -444,7 +444,7 @@ let skip_block_comment: fn(LexerState) -> LexerState =
                 break
             }
             let c: string = char_at(s.input, s.pos)
-            if c == "*" and s.pos + 1 < string_length(s.input) and char_at(s.input, s.pos + 1) == "/" {
+            if c == "*" and s.pos + 1_i64 < string_length(s.input) and char_at(s.input, s.pos + 1_i64) == "/" {
                 s = advance(s)  // Skip *
                 s = advance(s)  // Skip /
                 break
@@ -515,7 +515,7 @@ let scan_quoted_atom: fn(LexerState, Position) -> Result[(LexerState, string), L
             let c: string = char_at(s.input, s.pos)
             if c == "'" {
                 // Check for escaped quote ('')
-                if s.pos + 1 < string_length(s.input) and char_at(s.input, s.pos + 1) == "'" {
+                if s.pos + 1_i64 < string_length(s.input) and char_at(s.input, s.pos + 1_i64) == "'" {
                     content = content + "'"
                     s = advance(s)
                     s = advance(s)
@@ -713,16 +713,16 @@ let advance: fn(LexerState) -> LexerState = fn(state: LexerState) -> LexerState 
     if c == "\n" {
         return LexerState {
             input: state.input,
-            pos: state.pos + 1,
-            line: state.line + 1,
-            column: 1
+            pos: state.pos + 1_i64,
+            line: state.line + 1_i64,
+            column: 1_i64
         }
     } else {
         return LexerState {
             input: state.input,
-            pos: state.pos + 1,
+            pos: state.pos + 1_i64,
             line: state.line,
-            column: state.column + 1
+            column: state.column + 1_i64
         }
     }
 }
@@ -733,46 +733,48 @@ let advance: fn(LexerState) -> LexerState = fn(state: LexerState) -> LexerState 
 
 /// Get the length of a string.
 let string_length: fn(string) -> i64 = fn(s: string) -> i64 {
-    var count: i64 = 0
-    var i: i64 = 0
+    var count: i64 = 0_i64
+    var i: i64 = 0_i64
     loop {
-        if i >= 1000000 {  // Safety limit
+        if i >= 1000000_i64 {  // Safety limit
             break
         }
         let c: string = char_at_safe(s, i)
         if c == "" {
             break
         }
-        count = count + 1
-        i = i + 1
+        count = count + 1_i64
+        i = i + 1_i64
     }
     return count
 }
 
 /// Get the character at a position (returns empty string if out of bounds).
 let char_at: fn(string, i64) -> string = fn(s: string, pos: i64) -> string {
-    return string_slice(s, pos, pos + 1)
+    return string_slice(s, pos, pos + 1_i64)
 }
 
 /// Safe char_at that returns empty string on error.
 let char_at_safe: fn(string, i64) -> string = fn(s: string, pos: i64) -> string {
-    return string_slice(s, pos, pos + 1)
+    return string_slice(s, pos, pos + 1_i64)
 }
 
 /// Slice a string from start to end index (end exclusive).
 /// This is a primitive operation that should be provided by the runtime.
 let string_slice: fn(string, i64, i64) -> string = fn(s: string, start: i64, end: i64) -> string {
-    // Assume this is a primitive string operation in Kira
-    return std.string.slice(s, start, end)
+    match std.string.substring(s, start, end) {
+        Some(result) => { return result }
+        None => { return "" }
+    }
 }
 
 /// Parse a string as an integer.
 let parse_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
-    if string_length(s) == 0 {
+    if string_length(s) == 0_i64 {
         return None
     }
-    var result: i64 = 0
-    var i: i64 = 0
+    var result: i64 = 0_i64
+    var i: i64 = 0_i64
     let len: i64 = string_length(s)
     loop {
         if i >= len {
@@ -782,13 +784,13 @@ let parse_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
         let digit: Option[i64] = char_to_digit(c)
         match digit {
             Some(d) => {
-                result = result * 10 + d
+                result = result * 10_i64 + d
             }
             None => {
                 return None
             }
         }
-        i = i + 1
+        i = i + 1_i64
     }
     return Some(result)
 }
@@ -812,7 +814,7 @@ let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -820,19 +822,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var num: i64 = n
     var is_negative: bool = false
 
-    if num < 0 {
+    if num < 0_i64 {
         is_negative = true
         num = -num
     }
 
     loop {
-        if num == 0 {
+        if num == 0_i64 {
             break
         }
-        let digit: i64 = num % 10
+        let digit: i64 = num % 10_i64
         let char: string = digit_to_char(digit)
         result = char + result
-        num = num / 10
+        num = num / 10_i64
     }
 
     if is_negative {
@@ -845,16 +847,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }

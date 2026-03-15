@@ -1210,7 +1210,7 @@ let test_functor_and_arg: fn() -> void = fn() -> void {
 
 /// Get the length of a list.
 let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {

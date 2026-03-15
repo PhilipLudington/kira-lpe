@@ -975,7 +975,7 @@ let test_try_builtin_unify: fn() -> void = fn() -> void {
 
 /// Get the length of a list.
 let list_length: fn(List[Substitution]) -> i64 = fn(lst: List[Substitution]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Substitution] = lst
     loop {
         match current {

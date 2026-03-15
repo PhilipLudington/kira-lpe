@@ -109,7 +109,7 @@ let term_list_equals: fn(List[Term], List[Term]) -> bool =
 
 /// Get length of a list.
 let list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Clause] = lst
     loop {
         match current {
@@ -439,30 +439,30 @@ let test_parse_query_multiple_goals: fn() -> void = fn() -> void {
 // -----------------------------------------------------------------------------
 
 let test_parse_empty_program: fn() -> void = fn() -> void {
-    assert(check_program_count("", 0), "Should parse empty program")
+    assert(check_program_count("", 0_i64), "Should parse empty program")
     return
 }
 
 let test_parse_single_clause_program: fn() -> void = fn() -> void {
-    assert(check_program_count("foo.", 1), "Should parse single clause program")
+    assert(check_program_count("foo.", 1_i64), "Should parse single clause program")
     return
 }
 
 let test_parse_multi_clause_program: fn() -> void = fn() -> void {
     let input: string = "parent(tom, bob). parent(tom, alice). parent(bob, carol)."
-    assert(check_program_count(input, 3), "Should parse multi clause program")
+    assert(check_program_count(input, 3_i64), "Should parse multi clause program")
     return
 }
 
 let test_parse_program_with_rules: fn() -> void = fn() -> void {
     let input: string = "parent(tom, bob). grandparent(X, Z) :- parent(X, Y), parent(Y, Z)."
-    assert(check_program_count(input, 2), "Should parse program with facts and rules")
+    assert(check_program_count(input, 2_i64), "Should parse program with facts and rules")
     return
 }
 
 let test_parse_program_with_comments: fn() -> void = fn() -> void {
     let input: string = "% Family database\nparent(tom, bob).\n% Another fact\nparent(tom, alice)."
-    assert(check_program_count(input, 2), "Should parse program with comments")
+    assert(check_program_count(input, 2_i64), "Should parse program with comments")
     return
 }
 

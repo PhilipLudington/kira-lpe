@@ -77,7 +77,7 @@ let check_parse_error: fn(string) -> bool =
 
 /// Get the length of a term list.
 let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {
@@ -93,7 +93,7 @@ let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
 
 /// Get the length of a clause list.
 let list_length_clauses: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Clause] = lst
     loop {
         match current {
@@ -120,7 +120,7 @@ let test_dcg_single_terminal: fn() -> bool = fn() -> bool {
         return false
     }
     // Head should be s/2 (DCG adds two arguments)
-    return check_clause_head(input, "s", 2)
+    return check_clause_head(input, "s", 2_i64)
 }
 
 /// Test 2: Multiple terminals.
@@ -131,7 +131,7 @@ let test_dcg_multiple_terminals: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "s", 2)
+    return check_clause_head(input, "s", 2_i64)
 }
 
 /// Test 3: Single non-terminal.
@@ -142,7 +142,7 @@ let test_dcg_single_nonterminal: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "s", 2)
+    return check_clause_head(input, "s", 2_i64)
 }
 
 /// Test 4: Non-terminal with arguments.
@@ -154,7 +154,7 @@ let test_dcg_nonterminal_with_args: fn() -> bool = fn() -> bool {
         return false
     }
     // Head should be s/3 (X + two DCG args)
-    return check_clause_head(input, "s", 3)
+    return check_clause_head(input, "s", 3_i64)
 }
 
 /// Test 5: Sequence of terminals and non-terminals.
@@ -164,7 +164,7 @@ let test_dcg_sequence: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "sentence", 2)
+    return check_clause_head(input, "sentence", 2_i64)
 }
 
 /// Test 6: Empty terminal (epsilon).
@@ -174,7 +174,7 @@ let test_dcg_empty_terminal: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "epsilon", 2)
+    return check_clause_head(input, "epsilon", 2_i64)
 }
 
 /// Test 7: Braced goal (executed without consuming input).
@@ -184,7 +184,7 @@ let test_dcg_braced_goal: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "s", 2)
+    return check_clause_head(input, "s", 2_i64)
 }
 
 /// Test 8: Empty braces.
@@ -194,7 +194,7 @@ let test_dcg_empty_braces: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "s", 2)
+    return check_clause_head(input, "s", 2_i64)
 }
 
 /// Test 9: Complex grammar rule.
@@ -205,7 +205,7 @@ let test_dcg_complex: fn() -> bool = fn() -> bool {
         return false
     }
     // Head should be np/3 (N + two DCG args)
-    return check_clause_head(input, "np", 3)
+    return check_clause_head(input, "np", 3_i64)
 }
 
 /// Test 10: DCG with multiple arguments in head.
@@ -216,7 +216,7 @@ let test_dcg_multiple_head_args: fn() -> bool = fn() -> bool {
         return false
     }
     // Head should be s/4 (A, B + two DCG args)
-    return check_clause_head(input, "s", 4)
+    return check_clause_head(input, "s", 4_i64)
 }
 
 // -----------------------------------------------------------------------------
@@ -347,7 +347,7 @@ let test_dcg_variable_terminal: fn() -> bool = fn() -> bool {
     if not check_parse_success(input) {
         return false
     }
-    return check_clause_head(input, "any", 3)
+    return check_clause_head(input, "any", 3_i64)
 }
 
 // -----------------------------------------------------------------------------
@@ -356,7 +356,7 @@ let test_dcg_variable_terminal: fn() -> bool = fn() -> bool {
 
 /// Run all DCG tests and return number of failures.
 pub effect fn run_dcg_tests() -> IO[i64] {
-    var failures: i64 = 0
+    var failures: i64 = 0_i64
 
     // Parsing tests
     print("Test 1: Single terminal DCG... ")

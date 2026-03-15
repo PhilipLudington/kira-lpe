@@ -98,13 +98,13 @@ pub let dispatch_unary_control: fn(List[Term], Goals, Substitution, fn(Term, Goa
 
 /// Count arguments in a term list.
 let count_args: fn(List[Term]) -> i64 = fn(args: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = args
     loop {
         match current {
             Nil => { break }
             Cons(_, rest) => {
-                count = count + 1
+                count = count + 1_i64
                 current = rest
             }
         }
@@ -114,33 +114,33 @@ let count_args: fn(List[Term]) -> i64 = fn(args: List[Term]) -> i64 {
 
 /// Convert i64 to string (local helper).
 let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
     var result: string = ""
     var value: i64 = n
     var is_negative: bool = false
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
     loop {
-        if value == 0 { break }
-        let digit: i64 = value % 10
+        if value == 0_i64 { break }
+        let digit: i64 = value % 10_i64
         let char: string = match digit {
-            0 => { "0" }
-            1 => { "1" }
-            2 => { "2" }
-            3 => { "3" }
-            4 => { "4" }
-            5 => { "5" }
-            6 => { "6" }
-            7 => { "7" }
-            8 => { "8" }
+            0_i64 => { "0" }
+            1_i64 => { "1" }
+            2_i64 => { "2" }
+            3_i64 => { "3" }
+            4_i64 => { "4" }
+            5_i64 => { "5" }
+            6_i64 => { "6" }
+            7_i64 => { "7" }
+            8_i64 => { "8" }
             _ => { "9" }
         }
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
     if is_negative {
         result = "-" + result

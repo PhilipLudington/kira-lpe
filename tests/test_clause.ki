@@ -172,7 +172,7 @@ let test_rename_variables_fact: fn() -> void = fn() -> void {
     let head: Term = Compound("parent", Cons(Var("X"), Cons(Var("Y"), Nil)))
     let fact: Clause = make_fact(head)
 
-    let (renamed, new_counter): (Clause, i64) = rename_variables(fact, 3)
+    let (renamed, new_counter): (Clause, i64) = rename_variables(fact, 3_i64)
 
     assert(new_counter == 4, "Counter should increment")
 
@@ -187,7 +187,7 @@ let test_rename_variables_rule: fn() -> void = fn() -> void {
     let goal: Term = Compound("b", Cons(Var("X"), Cons(Var("Y"), Nil)))
     let rule: Clause = make_rule(head, Cons(goal, Nil))
 
-    let (renamed, new_counter): (Clause, i64) = rename_variables(rule, 1)
+    let (renamed, new_counter): (Clause, i64) = rename_variables(rule, 1_i64)
 
     assert(new_counter == 2, "Counter should increment")
 
@@ -209,7 +209,7 @@ let test_rename_variables_preserves_atoms: fn() -> void = fn() -> void {
     let head: Term = Compound("likes", Cons(Atom("alice"), Cons(Var("X"), Nil)))
     let fact: Clause = make_fact(head)
 
-    let (renamed, _): (Clause, i64) = rename_variables(fact, 5)
+    let (renamed, _): (Clause, i64) = rename_variables(fact, 5_i64)
 
     let expected: Term = Compound("likes", Cons(Atom("alice"), Cons(Var("X_5"), Nil)))
     assert(term_equals(renamed.head, expected), "Atoms should not be renamed")
@@ -221,7 +221,7 @@ let test_rename_variables_preserves_numbers: fn() -> void = fn() -> void {
     let head: Term = Compound("add", Cons(Var("X"), Cons(Num(5_i64), Cons(Var("Y"), Nil))))
     let fact: Clause = make_fact(head)
 
-    let (renamed, _): (Clause, i64) = rename_variables(fact, 2)
+    let (renamed, _): (Clause, i64) = rename_variables(fact, 2_i64)
 
     let expected: Term = Compound("add", Cons(Var("X_2"), Cons(Num(5_i64), Cons(Var("Y_2"), Nil))))
     assert(term_equals(renamed.head, expected), "Numbers should not be renamed")
@@ -411,14 +411,14 @@ let test_matching_clauses_var_goal: fn() -> void = fn() -> void {
 // -----------------------------------------------------------------------------
 
 let test_make_predicate_key: fn() -> void = fn() -> void {
-    let key: PredicateKey = make_predicate_key("parent", 2)
+    let key: PredicateKey = make_predicate_key("parent", 2_i64)
     assert(key.name == "parent", "Key name should be parent")
     assert(key.arity == 2, "Key arity should be 2")
     return
 }
 
 let test_predicate_key_to_string: fn() -> void = fn() -> void {
-    let key: PredicateKey = make_predicate_key("likes", 2)
+    let key: PredicateKey = make_predicate_key("likes", 2_i64)
     let s: string = predicate_key_to_string(key)
     assert(s == "likes/2", "Predicate key string should be likes/2")
     return
@@ -431,7 +431,7 @@ let test_clauses_for_predicate: fn() -> void = fn() -> void {
     let c3: Clause = make_fact(Compound("likes", Cons(Atom("tom"), Cons(Atom("pizza"), Nil))))
     let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
 
-    let key: PredicateKey = make_predicate_key("parent", 2)
+    let key: PredicateKey = make_predicate_key("parent", 2_i64)
     let matches: List[Clause] = clauses_for_predicate(prog2, key)
 
     assert(clause_list_length(matches) == 2, "Should find 2 parent/2 clauses")
@@ -493,7 +493,7 @@ let string_list_contains: fn(List[string], string) -> bool =
     }
 
 let string_list_length: fn(List[string]) -> i64 = fn(lst: List[string]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[string] = lst
     loop {
         match current {
@@ -508,7 +508,7 @@ let string_list_length: fn(List[string]) -> i64 = fn(lst: List[string]) -> i64 {
 }
 
 let clause_list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Clause] = lst
     loop {
         match current {
@@ -524,7 +524,7 @@ let clause_list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
 
 let predicate_key_list_length: fn(List[PredicateKey]) -> i64 =
     fn(lst: List[PredicateKey]) -> i64 {
-        var count: i64 = 0
+        var count: i64 = 0_i64
         var current: List[PredicateKey] = lst
         loop {
             match current {
@@ -630,15 +630,15 @@ let test_index_preserves_order: fn() -> void = fn() -> void {
     let prog: Program = empty_program()
     let c1: Clause = make_fact_at(
         Compound("p", Cons(Atom("a"), Nil)),
-        make_clause_location(1, 1)
+        make_clause_location(1_i64, 1_i64)
     )
     let c2: Clause = make_fact_at(
         Compound("p", Cons(Atom("a"), Nil)),
-        make_clause_location(2, 1)
+        make_clause_location(2_i64, 1_i64)
     )
     let c3: Clause = make_fact_at(
         Compound("p", Cons(Atom("a"), Nil)),
-        make_clause_location(3, 1)
+        make_clause_location(3_i64, 1_i64)
     )
     let prog2: Program = add_clause(add_clause(add_clause(prog, c1), c2), c3)
 

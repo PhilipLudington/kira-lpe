@@ -656,7 +656,7 @@ let clause_comes_before: fn(Clause, Clause) -> bool = fn(c1: Clause, c2: Clause)
     let loc2: ClauseLocation = c2.location
 
     // If both have known locations, compare by line
-    if loc1.line > 0 and loc2.line > 0 {
+    if loc1.line > 0_i64 and loc2.line > 0_i64 {
         if loc1.line < loc2.line {
             return true
         }
@@ -668,7 +668,7 @@ let clause_comes_before: fn(Clause, Clause) -> bool = fn(c1: Clause, c2: Clause)
     }
 
     // If only one has location, prefer the one with location
-    if loc1.line > 0 {
+    if loc1.line > 0_i64 {
         return true
     }
 
@@ -725,13 +725,13 @@ let predicate_key_in_list: fn(PredicateKey, List[PredicateKey]) -> bool =
 
 /// Get the length of a list.
 let list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Clause] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, t) => {
-                count = count + 1
+                count = count + 1_i64
                 current = t
             }
         }
@@ -741,7 +741,7 @@ let list_length: fn(List[Clause]) -> i64 = fn(lst: List[Clause]) -> i64 {
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -749,19 +749,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var value: i64 = n
     var is_negative: bool = false
 
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
 
     loop {
-        if value == 0 {
+        if value == 0_i64 {
             break
         }
-        let digit: i64 = value % 10
+        let digit: i64 = value % 10_i64
         let char: string = digit_to_char(digit)
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
 
     if is_negative {
@@ -774,16 +774,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }

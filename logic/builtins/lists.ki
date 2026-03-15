@@ -231,7 +231,7 @@ pub let builtin_length: fn(Term, Term, Goals, Substitution) -> BuiltinResult =
 /// Compute the length of a list term, if it's a proper ground list.
 let compute_list_length: fn(Term) -> Option[i64] = fn(lst: Term) -> Option[i64] {
     var current: Term = lst
-    var count: i64 = 0
+    var count: i64 = 0_i64
 
     loop {
         match current {
@@ -245,7 +245,7 @@ let compute_list_length: fn(Term) -> Option[i64] = fn(lst: Term) -> Option[i64] 
                 if functor == list_cons {
                     match args {
                         Cons(_, Cons(tail, Nil)) => {
-                            count = count + 1
+                            count = count + 1_i64
                             current = tail
                         }
                         _ => {
@@ -306,7 +306,7 @@ pub let builtin_nth0: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult
         // Index must be a number
         match i {
             Num(n) => {
-                if n < 0 {
+                if n < 0_i64 {
                     return BError("Domain error in nth0/3: index must be non-negative")
                 }
 
@@ -341,7 +341,7 @@ pub let builtin_nth0: fn(Term, Term, Term, Goals, Substitution) -> BuiltinResult
 /// Get the Nth element (0-indexed) from a list term.
 let get_nth_element: fn(Term, i64) -> Option[Term] = fn(lst: Term, index: i64) -> Option[Term] {
     var current: Term = lst
-    var i: i64 = 0
+    var i: i64 = 0_i64
 
     loop {
         match current {
@@ -356,7 +356,7 @@ let get_nth_element: fn(Term, i64) -> Option[Term] = fn(lst: Term, index: i64) -
                             if i == index {
                                 return Some(head)
                             }
-                            i = i + 1
+                            i = i + 1_i64
                             current = tail
                         }
                         _ => {

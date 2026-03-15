@@ -116,7 +116,7 @@ let parse_repl_input: fn(string) -> ReplCommand = fn(inp: string) -> ReplCommand
     let trimmed: string = trim(inp)
 
     // Handle empty input
-    if string_length(trimmed) == 0 {
+    if string_length(trimmed) == 0_i64 {
         return EmptyCmd
     }
 
@@ -174,16 +174,16 @@ let try_parse_consult: fn(string) -> Option[string] = fn(inp: string) -> Option[
     let len: i64 = string_length(inp)
 
     // Must start with [
-    if len < 2 {
+    if len < 2_i64 {
         return None
     }
-    if char_at(inp, 0) != "[" {
+    if char_at(inp, 0_i64) != "[" {
         return None
     }
 
     // Find closing bracket
-    var end_bracket: i64 = -1
-    var i: i64 = 1
+    var end_bracket: i64 = -1_i64
+    var i: i64 = 1_i64
     loop {
         if i >= len {
             break
@@ -192,18 +192,18 @@ let try_parse_consult: fn(string) -> Option[string] = fn(inp: string) -> Option[
             end_bracket = i
             break
         }
-        i = i + 1
+        i = i + 1_i64
     }
 
-    if end_bracket < 0 {
+    if end_bracket < 0_i64 {
         return None
     }
 
     // Get filename (between brackets)
-    let filename: string = substring(inp, 1, end_bracket)
+    let filename: string = substring(inp, 1_i64, end_bracket)
 
     // Check what follows the closing bracket
-    let after_bracket: string = substring(inp, end_bracket + 1, len)
+    let after_bracket: string = substring(inp, end_bracket + 1_i64, len)
     let after_trimmed: string = trim(after_bracket)
 
     // Allow ]. or . or nothing after the bracket
@@ -227,16 +227,16 @@ let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
 
         // Must start with "listing("
         let prefix: string = "listing("
-        let prefix_len: i64 = 8
+        let prefix_len: i64 = 8_i64
         if len < prefix_len {
             return None
         }
-        if substring(inp, 0, prefix_len) != prefix {
+        if substring(inp, 0_i64, prefix_len) != prefix {
             return None
         }
 
         // Find the closing paren
-        var close_paren: i64 = -1
+        var close_paren: i64 = -1_i64
         var i: i64 = prefix_len
         loop {
             if i >= len {
@@ -246,10 +246,10 @@ let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
                 close_paren = i
                 break
             }
-            i = i + 1
+            i = i + 1_i64
         }
 
-        if close_paren < 0 {
+        if close_paren < 0_i64 {
             return None
         }
 
@@ -257,7 +257,7 @@ let try_parse_listing_predicate: fn(string) -> Option[PredicateKey] =
         let pred_spec: string = substring(inp, prefix_len, close_paren)
 
         // Check what follows the closing paren
-        let after_paren: string = substring(inp, close_paren + 1, len)
+        let after_paren: string = substring(inp, close_paren + 1_i64, len)
         let after_trimmed: string = trim(after_paren)
         if after_trimmed != "" and after_trimmed != "." {
             return None
@@ -273,8 +273,8 @@ let parse_predicate_spec: fn(string) -> Option[PredicateKey] =
         let len: i64 = string_length(spec)
 
         // Find the slash
-        var slash_pos: i64 = -1
-        var i: i64 = 0
+        var slash_pos: i64 = -1_i64
+        var i: i64 = 0_i64
         loop {
             if i >= len {
                 break
@@ -283,18 +283,18 @@ let parse_predicate_spec: fn(string) -> Option[PredicateKey] =
                 slash_pos = i
                 break
             }
-            i = i + 1
+            i = i + 1_i64
         }
 
-        if slash_pos < 0 or slash_pos == 0 or slash_pos == len - 1 {
+        if slash_pos < 0_i64 or slash_pos == 0_i64 or slash_pos == len - 1_i64 {
             return None
         }
 
         // Get name and arity parts
-        let name: string = trim(substring(spec, 0, slash_pos))
-        let arity_str: string = trim(substring(spec, slash_pos + 1, len))
+        let name: string = trim(substring(spec, 0_i64, slash_pos))
+        let arity_str: string = trim(substring(spec, slash_pos + 1_i64, len))
 
-        if string_length(name) == 0 or string_length(arity_str) == 0 {
+        if string_length(name) == 0_i64 or string_length(arity_str) == 0_i64 {
             return None
         }
 
@@ -312,12 +312,12 @@ let parse_predicate_spec: fn(string) -> Option[PredicateKey] =
 /// Parse a string as a non-negative integer.
 let parse_positive_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64] {
     let len: i64 = string_length(s)
-    if len == 0 {
+    if len == 0_i64 {
         return None
     }
 
-    var result: i64 = 0
-    var i: i64 = 0
+    var result: i64 = 0_i64
+    var i: i64 = 0_i64
     loop {
         if i >= len {
             break
@@ -325,13 +325,13 @@ let parse_positive_int: fn(string) -> Option[i64] = fn(s: string) -> Option[i64]
         let c: string = char_at(s, i)
         match char_to_digit(c) {
             Some(d) => {
-                result = result * 10 + d
+                result = result * 10_i64 + d
             }
             None => {
                 return None
             }
         }
-        i = i + 1
+        i = i + 1_i64
     }
 
     return Some(result)
@@ -355,10 +355,10 @@ let char_to_digit: fn(string) -> Option[i64] = fn(c: string) -> Option[i64] {
 /// Ensure input ends with a dot (for parser compatibility).
 let ensure_trailing_dot: fn(string) -> string = fn(inp: string) -> string {
     let len: i64 = string_length(inp)
-    if len == 0 {
+    if len == 0_i64 {
         return "."
     }
-    if char_at(inp, len - 1) == "." {
+    if char_at(inp, len - 1_i64) == "." {
         return inp
     }
     return inp + "."
@@ -390,7 +390,7 @@ let extract_term_vars: fn(Term) -> List[string] = fn(t: Term) -> List[string] {
     match t {
         Var(name) => {
             // Skip anonymous variables (starting with _)
-            if string_length(name) > 0 and char_at(name, 0) == "_" {
+            if string_length(name) > 0_i64 and char_at(name, 0_i64) == "_" {
                 return Nil
             }
             return Cons(name, Nil)
@@ -999,7 +999,7 @@ effect fn show_help() -> void {
 effect fn read_multiline_input(accumulated: string) -> string {
     match std.io.read_line() {
         Ok(line) => {
-            let combined: string = if string_length(accumulated) == 0 {
+            let combined: string = if string_length(accumulated) == 0_i64 {
                 line
             } else {
                 accumulated + " " + line
@@ -1041,11 +1041,11 @@ let is_special_command: fn(string) -> bool = fn(inp: string) -> bool {
     if inp == ";" {
         return true
     }
-    if string_length(inp) == 0 {
+    if string_length(inp) == 0_i64 {
         return true
     }
     // Check for listing(pred/N) pattern
-    if string_length(inp) >= 8 and substring(inp, 0, 8) == "listing(" {
+    if string_length(inp) >= 8_i64 and substring(inp, 0_i64, 8_i64) == "listing(" {
         return true
     }
     return false
@@ -1058,7 +1058,7 @@ let is_complete_input: fn(string) -> bool = fn(inp: string) -> bool {
         return true
     }
     // Consult syntax [filename] is complete when balanced
-    if string_length(inp) > 0 and char_at(inp, 0) == "[" {
+    if string_length(inp) > 0_i64 and char_at(inp, 0_i64) == "[" {
         return brackets_balanced(inp)
     }
     return false
@@ -1069,7 +1069,7 @@ let needs_continuation: fn(string) -> bool = fn(inp: string) -> bool {
     let len: i64 = string_length(inp)
 
     // Empty input doesn't need continuation
-    if len == 0 {
+    if len == 0_i64 {
         return false
     }
 
@@ -1080,9 +1080,9 @@ let needs_continuation: fn(string) -> bool = fn(inp: string) -> bool {
 
     // Check if input ends with a period (indicating completion)
     // Skip trailing whitespace to find the last significant char
-    var i: i64 = len - 1
+    var i: i64 = len - 1_i64
     loop {
-        if i < 0 {
+        if i < 0_i64 {
             break
         }
         let c: string = char_at(inp, i)
@@ -1092,7 +1092,7 @@ let needs_continuation: fn(string) -> bool = fn(inp: string) -> bool {
             }
             break
         }
-        i = i - 1
+        i = i - 1_i64
     }
 
     // Doesn't end with period, needs continuation
@@ -1104,12 +1104,12 @@ let needs_continuation: fn(string) -> bool = fn(inp: string) -> bool {
 /// Also handles quoted strings where brackets don't count.
 let brackets_balanced: fn(string) -> bool = fn(inp: string) -> bool {
     let len: i64 = string_length(inp)
-    var paren_depth: i64 = 0
-    var bracket_depth: i64 = 0
-    var brace_depth: i64 = 0
+    var paren_depth: i64 = 0_i64
+    var bracket_depth: i64 = 0_i64
+    var brace_depth: i64 = 0_i64
     var in_single_quote: bool = false
     var in_double_quote: bool = false
-    var i: i64 = 0
+    var i: i64 = 0_i64
 
     loop {
         if i >= len {
@@ -1118,45 +1118,45 @@ let brackets_balanced: fn(string) -> bool = fn(inp: string) -> bool {
         let c: string = char_at(inp, i)
 
         // Handle escape sequences in quotes
-        if (in_single_quote or in_double_quote) and c == "\\" and i + 1 < len {
-            i = i + 2  // Skip escaped character
+        if (in_single_quote or in_double_quote) and c == "\\" and i + 1_i64 < len {
+            i = i + 2_i64  // Skip escaped character
         } else if c == "'" and not in_double_quote {
             // Toggle single quote state
             in_single_quote = not in_single_quote
-            i = i + 1
+            i = i + 1_i64
         } else if c == "\"" and not in_single_quote {
             // Toggle double quote state
             in_double_quote = not in_double_quote
-            i = i + 1
+            i = i + 1_i64
         } else {
             // Count brackets only outside quotes
             if not in_single_quote and not in_double_quote {
                 if c == "(" {
-                    paren_depth = paren_depth + 1
+                    paren_depth = paren_depth + 1_i64
                 }
                 if c == ")" {
-                    paren_depth = paren_depth - 1
+                    paren_depth = paren_depth - 1_i64
                 }
                 if c == "[" {
-                    bracket_depth = bracket_depth + 1
+                    bracket_depth = bracket_depth + 1_i64
                 }
                 if c == "]" {
-                    bracket_depth = bracket_depth - 1
+                    bracket_depth = bracket_depth - 1_i64
                 }
                 if c == "{" {
-                    brace_depth = brace_depth + 1
+                    brace_depth = brace_depth + 1_i64
                 }
                 if c == "}" {
-                    brace_depth = brace_depth - 1
+                    brace_depth = brace_depth - 1_i64
                 }
             }
 
-            i = i + 1
+            i = i + 1_i64
         }
     }
 
     // Balanced if all depths are zero and not in a quote
-    return paren_depth == 0 and bracket_depth == 0 and brace_depth == 0 and not in_single_quote and not in_double_quote
+    return paren_depth == 0_i64 and bracket_depth == 0_i64 and brace_depth == 0_i64 and not in_single_quote and not in_double_quote
 }
 
 // -----------------------------------------------------------------------------
@@ -1283,7 +1283,7 @@ pub let family_database: fn() -> Program = fn() -> Program {
 // -----------------------------------------------------------------------------
 
 /// Main entry point for the REPL.
-pub effect fn main() -> void {
+effect fn repl_main() -> void {
     std.io.println("Kira Logic Programming Engine v0.2")
     std.io.println("Type 'help.' for help, 'halt.' to exit.")
     std.io.println("Use '[filename].' to load a Prolog file.")

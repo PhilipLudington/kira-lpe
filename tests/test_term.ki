@@ -314,7 +314,7 @@ let test_atom_constructor: fn() -> void = fn() -> void {
 }
 
 let test_num_constructor: fn() -> void = fn() -> void {
-    let n: Term = num(42)
+    let n: Term = num(42_i64)
     assert(term_equals(n, Num(42_i64)), "num constructor should create Num")
     return
 }

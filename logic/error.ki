@@ -38,13 +38,13 @@ pub let unknown_location: fn() -> SourceLocation = fn() -> SourceLocation {
 /// Check if a location is known (non-zero line).
 pub let is_known_location: fn(SourceLocation) -> bool =
     fn(loc: SourceLocation) -> bool {
-        return loc.line > 0
+        return loc.line > 0_i64
     }
 
 /// Format a source location as a string.
 pub let location_to_string: fn(SourceLocation) -> string =
     fn(loc: SourceLocation) -> string {
-        if loc.line == 0 {
+        if loc.line == 0_i64 {
             return "<unknown location>"
         }
         return "line " + int_to_string(loc.line) + ", column " + int_to_string(loc.column)
@@ -373,8 +373,8 @@ let format_stack_trace: fn(List[StackFrame]) -> string =
     fn(frames: List[StackFrame]) -> string {
         var result: string = ""
         var current: List[StackFrame] = frames
-        var count: i64 = 0
-        let max_frames: i64 = 10
+        var count: i64 = 0_i64
+        let max_frames: i64 = 10_i64
 
         loop {
             match current {
@@ -390,7 +390,7 @@ let format_stack_trace: fn(List[StackFrame]) -> string =
                         result = result + " at " + location_to_string(frame.location)
                     }
                     current = rest
-                    count = count + 1
+                    count = count + 1_i64
                 }
             }
         }
@@ -421,7 +421,7 @@ pub let from_string_error: fn(string) -> RuntimeError =
             return make_instantiation_error("unknown", "unknown")
         }
         if contains_str(msg, "requires exactly") {
-            return make_arity_error("unknown", 0, 0)
+            return make_arity_error("unknown", 0_i64, 0_i64)
         }
         // Default to system error
         return make_system_error(msg)
@@ -455,13 +455,13 @@ let goal_name: fn(Term) -> string = fn(goal: Term) -> string {
 
 /// Get the length of a term list.
 let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, rest) => {
-                count = count + 1
+                count = count + 1_i64
                 current = rest
             }
         }
@@ -479,11 +479,11 @@ let contains_str: fn(string, string) -> bool = fn(haystack: string, needle: stri
     if n_len > h_len {
         return false
     }
-    if n_len == 0 {
+    if n_len == 0_i64 {
         return true
     }
 
-    var i: i64 = 0
+    var i: i64 = 0_i64
     loop {
         if i > h_len - n_len {
             break
@@ -491,7 +491,7 @@ let contains_str: fn(string, string) -> bool = fn(haystack: string, needle: stri
         if str_substring(haystack, i, n_len) == needle {
             return true
         }
-        i = i + 1
+        i = i + 1_i64
     }
     return false
 }
@@ -505,7 +505,7 @@ let extract_after: fn(string, string) -> string = fn(s: string, prefix: string) 
         return ""
     }
 
-    if str_substring(s, 0, p_len) == prefix {
+    if str_substring(s, 0_i64, p_len) == prefix {
         return str_substring(s, p_len, s_len - p_len)
     }
     return ""
@@ -514,14 +514,14 @@ let extract_after: fn(string, string) -> string = fn(s: string, prefix: string) 
 /// Get string length (placeholder - would use std library).
 let str_length: fn(string) -> i64 = fn(s: string) -> i64 {
     // This would be provided by std library
-    var len: i64 = 0
+    var len: i64 = 0_i64
     var remaining: string = s
     loop {
         if remaining == "" {
             break
         }
-        len = len + 1
-        remaining = str_drop(remaining, 1)
+        len = len + 1_i64
+        remaining = str_drop(remaining, 1_i64)
     }
     return len
 }
@@ -541,7 +541,7 @@ let str_drop: fn(string, i64) -> string = fn(s: string, n: i64) -> string {
 
 /// Convert i64 to string.
 let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
 
@@ -549,19 +549,19 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
     var value: i64 = n
     var is_negative: bool = false
 
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
 
     loop {
-        if value == 0 {
+        if value == 0_i64 {
             break
         }
-        let digit: i64 = value % 10
+        let digit: i64 = value % 10_i64
         let char: string = digit_to_char(digit)
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
 
     if is_negative {
@@ -574,16 +574,16 @@ let int_to_string: fn(i64) -> string = fn(n: i64) -> string {
 /// Convert digit (0-9) to character string.
 let digit_to_char: fn(i64) -> string = fn(d: i64) -> string {
     match d {
-        0 => { return "0" }
-        1 => { return "1" }
-        2 => { return "2" }
-        3 => { return "3" }
-        4 => { return "4" }
-        5 => { return "5" }
-        6 => { return "6" }
-        7 => { return "7" }
-        8 => { return "8" }
-        9 => { return "9" }
+        0_i64 => { return "0" }
+        1_i64 => { return "1" }
+        2_i64 => { return "2" }
+        3_i64 => { return "3" }
+        4_i64 => { return "4" }
+        5_i64 => { return "5" }
+        6_i64 => { return "6" }
+        7_i64 => { return "7" }
+        8_i64 => { return "8" }
+        9_i64 => { return "9" }
         _ => { return "?" }
     }
 }

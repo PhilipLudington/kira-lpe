@@ -47,9 +47,9 @@ pub let try_grammar_builtin: fn(Term, Goals, Substitution) -> GrammarBuiltinResu
             Compound(functor, args) => {
                 if functor == "phrase" {
                     let argc: i64 = list_length_t(args)
-                    if argc == 2 {
+                    if argc == 2_i64 {
                         return dispatch_phrase_2(args, rest_goals, subst)
-                    } else if argc == 3 {
+                    } else if argc == 3_i64 {
                         return dispatch_phrase_3(args, rest_goals, subst)
                     } else {
                         return GBError("phrase expects 2 or 3 arguments, got " + int_to_str(argc))
@@ -208,13 +208,13 @@ let append_terms: fn(List[Term], List[Term]) -> List[Term] =
 
 /// Get the length of a term list.
 let list_length_t: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
-    var count: i64 = 0
+    var count: i64 = 0_i64
     var current: List[Term] = lst
     loop {
         match current {
             Nil => { break }
             Cons(_, rest) => {
-                count = count + 1
+                count = count + 1_i64
                 current = rest
             }
         }
@@ -224,33 +224,33 @@ let list_length_t: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
 
 /// Convert i64 to string (local helper).
 let int_to_str: fn(i64) -> string = fn(n: i64) -> string {
-    if n == 0 {
+    if n == 0_i64 {
         return "0"
     }
     var result: string = ""
     var value: i64 = n
     var is_negative: bool = false
-    if value < 0 {
+    if value < 0_i64 {
         is_negative = true
         value = -value
     }
     loop {
-        if value == 0 { break }
-        let digit: i64 = value % 10
+        if value == 0_i64 { break }
+        let digit: i64 = value % 10_i64
         let char: string = match digit {
-            0 => { "0" }
-            1 => { "1" }
-            2 => { "2" }
-            3 => { "3" }
-            4 => { "4" }
-            5 => { "5" }
-            6 => { "6" }
-            7 => { "7" }
-            8 => { "8" }
+            0_i64 => { "0" }
+            1_i64 => { "1" }
+            2_i64 => { "2" }
+            3_i64 => { "3" }
+            4_i64 => { "4" }
+            5_i64 => { "5" }
+            6_i64 => { "6" }
+            7_i64 => { "7" }
+            8_i64 => { "8" }
             _ => { "9" }
         }
         result = char + result
-        value = value / 10
+        value = value / 10_i64
     }
     if is_negative {
         result = "-" + result
