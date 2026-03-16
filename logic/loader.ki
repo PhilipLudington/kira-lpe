@@ -206,7 +206,7 @@ let ends_with: fn(string, string) -> bool = fn(s: string, suffix: string) -> boo
     }
 
     let start: i64 = s_len - suffix_len
-    var i: i64 = 0
+    var i: i64 = 0_i64
 
     loop {
         if i >= suffix_len {
@@ -231,7 +231,7 @@ let contains: fn(string, string) -> bool = fn(haystack: string, needle: string) 
         return true
     }
 
-    var i: i64 = 0
+    var i: i64 = 0_i64
     loop {
         if i > h_len - n_len {
             return false
@@ -246,7 +246,7 @@ let contains: fn(string, string) -> bool = fn(haystack: string, needle: string) 
 /// Check if needle matches haystack starting at position.
 let matches_at: fn(string, string, i64) -> bool = fn(haystack: string, needle: string, pos: i64) -> bool {
     let n_len: i64 = string_length(needle)
-    var i: i64 = 0
+    var i: i64 = 0_i64
 
     loop {
         if i >= n_len {

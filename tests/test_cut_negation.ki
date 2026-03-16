@@ -525,3 +525,7 @@ pub effect fn run_cut_negation_tests() -> IO[void] {
 
     std.io.println("All cut and negation tests PASSED!")
 }
+
+pub effect fn main() -> IO[void] {
+    return run_cut_negation_tests()
+}

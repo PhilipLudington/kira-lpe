@@ -1,0 +1,11 @@
+// main.ki - Entry point for the Kira Logic Programming Engine
+//
+// Launches the interactive REPL.
+
+module main
+
+import logic.repl
+
+pub effect fn main() -> void {
+    return repl_main()
+}

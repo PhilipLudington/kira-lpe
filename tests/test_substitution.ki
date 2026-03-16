@@ -498,3 +498,7 @@ pub effect fn run_all_tests() -> IO[void] {
 
     std.io.println("All substitution tests passed!")
 }
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}

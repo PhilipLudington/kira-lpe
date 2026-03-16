@@ -942,3 +942,83 @@ let test_try_arith_builtin_unknown: fn() -> void = fn() -> void {
     assert(is_not_builtin(result), "Unknown predicate should return BNotBuiltin")
     return
 }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running arithmetic tests...")
+
+    // eval_arith tests
+    test_eval_number()
+    test_eval_negative_number()
+    test_eval_addition()
+    test_eval_subtraction()
+    test_eval_unary_minus()
+    test_eval_multiplication()
+    test_eval_division()
+    test_eval_integer_division()
+    test_eval_modulo()
+    test_eval_power()
+    test_eval_power_zero()
+    test_eval_nested_expression()
+    test_eval_complex_expression()
+
+    // Error tests
+    test_eval_unbound_variable_error()
+    test_eval_atom_error()
+    test_eval_division_by_zero_error()
+    test_eval_modulo_by_zero_error()
+    test_eval_unknown_operator_error()
+
+    // is/2 tests
+    test_is_simple()
+    test_is_with_multiplication()
+    test_is_unify_with_number()
+    test_is_unify_fails()
+    test_is_with_bound_variable()
+    test_is_with_unbound_variable_fails()
+
+    // Comparison tests
+    test_less_than_succeeds()
+    test_less_than_fails()
+    test_less_than_equal_fails()
+    test_greater_than_succeeds()
+    test_greater_than_fails()
+    test_less_equal_succeeds()
+    test_less_equal_with_equal_succeeds()
+    test_greater_equal_succeeds()
+    test_comparison_with_expressions()
+    test_comparison_with_bound_vars()
+
+    // Arithmetic equality tests
+    test_arith_equal_succeeds()
+    test_arith_equal_fails()
+    test_arith_not_equal_succeeds()
+    test_arith_not_equal_fails()
+
+    // Integration tests
+    test_factorial_0()
+    test_factorial_5()
+    test_factorial_10()
+    test_fib_0()
+    test_fib_1()
+    test_fib_6()
+    test_fib_10()
+
+    // Result type tests
+    test_arith_result_ok()
+    test_arith_result_error()
+
+    // Dispatcher tests
+    test_try_arith_builtin_is()
+    test_try_arith_builtin_less()
+    test_try_arith_builtin_unknown()
+
+    std.io.println("All arithmetic tests passed!")
+}
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}

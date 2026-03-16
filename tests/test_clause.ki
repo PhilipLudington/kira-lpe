@@ -746,3 +746,7 @@ pub effect fn run_all_tests() -> IO[void] {
 
     std.io.println("All clause and program tests passed!")
 }
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}

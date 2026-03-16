@@ -517,3 +517,8 @@ effect fn print(s: string) -> IO[void] {
 effect fn println(s: string) -> IO[void] {
     std.io.println(s)
 }
+
+pub effect fn main() -> IO[void] {
+    let _failures: i64 = run_dcg_tests()
+    return
+}

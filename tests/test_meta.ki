@@ -1223,3 +1223,86 @@ let list_length: fn(List[Term]) -> i64 = fn(lst: List[Term]) -> i64 {
     }
     return count
 }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running meta tests...")
+
+    // var/nonvar tests
+    test_var_unbound()
+    test_var_bound_atom_fails()
+    test_var_atom_fails()
+    test_var_number_fails()
+    test_nonvar_atom()
+    test_nonvar_number()
+    test_nonvar_compound()
+    test_nonvar_unbound_fails()
+    test_nonvar_bound()
+
+    // Type predicate tests
+    test_atom_atom()
+    test_atom_empty_list_atom()
+    test_atom_number_fails()
+    test_atom_compound_fails()
+    test_atom_var_fails()
+    test_number_number()
+    test_number_negative()
+    test_number_atom_fails()
+    test_number_var_fails()
+    test_compound_compound()
+    test_compound_list()
+    test_compound_atom_fails()
+    test_compound_number_fails()
+    test_compound_var_fails()
+
+    // is_list tests
+    test_is_list_empty()
+    test_is_list_proper()
+    test_is_list_atom_fails()
+    test_is_list_improper_fails()
+
+    // functor tests
+    test_functor_decompose_compound()
+    test_functor_decompose_atom()
+    test_functor_decompose_number()
+    test_functor_construct_atom()
+    test_functor_construct_compound()
+
+    // arg tests
+    test_arg_first()
+    test_arg_second()
+    test_arg_third()
+    test_arg_zero_fails()
+    test_arg_out_of_range_fails()
+
+    // =.. tests
+    test_univ_decompose_compound()
+    test_univ_decompose_atom()
+    test_univ_construct_compound()
+    test_univ_construct_atom()
+
+    // copy_term tests
+    test_copy_term_ground()
+    test_copy_term_with_vars()
+    test_copy_term_shared_vars()
+    test_copy_term_atom()
+
+    // call tests
+    test_call_true()
+    test_call_fail()
+    test_call_user_predicate()
+    test_call_with_bound_goal()
+
+    // Combined tests
+    test_type_predicates_combined()
+    test_functor_and_arg()
+
+    std.io.println("All meta tests passed!")
+}
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}

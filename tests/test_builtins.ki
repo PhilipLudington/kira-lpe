@@ -988,3 +988,85 @@ let list_length: fn(List[Substitution]) -> i64 = fn(lst: List[Substitution]) -> 
     }
     return count
 }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running builtin tests...")
+
+    // true/0 tests
+    test_true_succeeds()
+    test_true_in_conjunction()
+    test_true_after_binding()
+
+    // fail/0 and false/0 tests
+    test_fail_fails()
+    test_false_fails()
+    test_fail_in_conjunction_fails()
+    test_fail_triggers_backtracking()
+
+    // =/2 tests
+    test_unify_same_atom()
+    test_unify_different_atoms_fails()
+    test_unify_var_with_atom()
+    test_unify_var_with_number()
+    test_unify_two_vars()
+    test_unify_compound_terms()
+    test_unify_with_list()
+    test_unify_occurs_check_fails()
+    test_unify_chain()
+
+    // \=/2 tests
+    test_not_unify_different_atoms()
+    test_not_unify_same_atom_fails()
+    test_not_unify_var_with_itself_fails()
+    test_not_unify_unbound_vars()
+    test_not_unify_different_structures()
+    test_not_unify_preserves_substitution()
+
+    // ==/2 tests
+    test_struct_equal_same_atom()
+    test_struct_equal_different_atoms_fails()
+    test_struct_equal_same_var()
+    test_struct_equal_different_vars_fails()
+    test_struct_equal_var_vs_atom_fails()
+    test_struct_equal_bound_var()
+    test_struct_equal_unified_vars()
+    test_struct_equal_compounds()
+    test_struct_equal_no_binding()
+
+    // \==/2 tests
+    test_struct_not_equal_different_atoms()
+    test_struct_not_equal_same_atom_fails()
+    test_struct_not_equal_same_var_fails()
+    test_struct_not_equal_different_vars()
+    test_struct_not_equal_var_vs_atom()
+    test_struct_not_equal_bound_var_same_fails()
+    test_struct_not_equal_bound_var_different()
+
+    // Integration tests
+    test_builtin_with_user_predicate()
+    test_builtin_filters_solutions()
+    test_all_solutions_with_true()
+    test_all_solutions_with_filter()
+
+    // Result type tests
+    test_builtin_result_is_success()
+    test_builtin_result_is_failure()
+    test_builtin_result_is_not_builtin()
+    test_builtin_result_is_error()
+
+    // Dispatcher tests
+    test_try_builtin_unknown_predicate()
+    test_try_builtin_true()
+    test_try_builtin_fail()
+    test_try_builtin_unify()
+
+    std.io.println("All builtin tests passed!")
+}
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}

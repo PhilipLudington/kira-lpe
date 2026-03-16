@@ -1283,7 +1283,7 @@ pub let family_database: fn() -> Program = fn() -> Program {
 // -----------------------------------------------------------------------------
 
 /// Main entry point for the REPL.
-effect fn repl_main() -> void {
+pub effect fn repl_main() -> void {
     std.io.println("Kira Logic Programming Engine v0.2")
     std.io.println("Type 'help.' for help, 'halt.' to exit.")
     std.io.println("Use '[filename].' to load a Prolog file.")

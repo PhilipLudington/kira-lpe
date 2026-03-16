@@ -1138,3 +1138,90 @@ let test_select_with_member: fn() -> void = fn() -> void {
     }
     return
 }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running list tests...")
+
+    // append tests
+    test_append_two_lists()
+    test_append_empty_first()
+    test_append_empty_second()
+    test_append_both_empty()
+    test_append_verify()
+    test_append_verify_fails()
+
+    // member tests
+    test_member_first()
+    test_member_middle()
+    test_member_last()
+    test_member_not_found()
+    test_member_empty_list_atom()
+    test_member_unify()
+    test_member_with_atoms()
+
+    // length tests
+    test_length_empty()
+    test_length_three()
+    test_length_verify()
+    test_length_verify_fails()
+
+    // reverse tests
+    test_reverse_empty()
+    test_reverse_single()
+    test_reverse_multiple()
+    test_reverse_verify()
+    test_reverse_verify_fails()
+
+    // nth0 tests
+    test_nth0_first()
+    test_nth0_middle()
+    test_nth0_last()
+    test_nth0_out_of_bounds()
+    test_nth0_verify()
+
+    // last tests
+    test_last_single()
+    test_last_multiple()
+    test_last_empty_fails()
+    test_last_verify()
+    test_last_verify_fails()
+
+    // Dispatcher tests
+    test_try_list_builtin_append()
+    test_try_list_builtin_member()
+    test_try_list_builtin_unknown()
+
+    // Integration tests
+    test_list_chain()
+    test_member_with_nth0()
+
+    // select tests
+    test_select_first()
+    test_select_middle()
+    test_select_last()
+    test_select_not_found()
+    test_select_empty()
+    test_select_single()
+    test_select_unify_elem()
+
+    // permutation tests
+    test_permutation_empty()
+    test_permutation_single()
+    test_permutation_two()
+    test_permutation_verify()
+    test_permutation_verify_reversed()
+    test_permutation_wrong_length_fails()
+
+    // Cross-module integration
+    test_select_with_member()
+
+    std.io.println("All list tests passed!")
+}
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}

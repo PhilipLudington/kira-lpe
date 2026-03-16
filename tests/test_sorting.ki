@@ -389,3 +389,41 @@ let test_sort_then_length: fn() -> void = fn() -> void {
     }
     return
 }
+
+// -----------------------------------------------------------------------------
+// Run All Tests
+// -----------------------------------------------------------------------------
+
+pub effect fn run_all_tests() -> IO[void] {
+    std.io.println("Running sorting tests...")
+
+    // msort tests
+    test_msort_empty()
+    test_msort_single()
+    test_msort_already_sorted()
+    test_msort_reverse_order()
+    test_msort_with_duplicates()
+    test_msort_atoms()
+
+    // sort tests
+    test_sort_empty()
+    test_sort_removes_duplicates()
+    test_sort_all_same()
+    test_sort_verify()
+
+    // compare tests
+    test_compare_terms_nums()
+    test_compare_terms_atoms()
+    test_compare_terms_order()
+
+    // Integration tests
+    test_sort_then_reverse()
+    test_msort_then_length()
+    test_sort_then_length()
+
+    std.io.println("All sorting tests passed!")
+}
+
+pub effect fn main() -> IO[void] {
+    return run_all_tests()
+}
